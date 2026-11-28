@@ -57,6 +57,47 @@ Active listeners across all mounts (last 30 seconds).
 ]
 ```
 
+### `GET /api/listeners/apps`
+
+App installations (WorkPlay mobile/desktop) currently playing a mount. These apps play from a local cache and never fetch HLS segments, so they report themselves with `POST /api/mounts/:name/listen`. An installation drops off 11 minutes after its last heartbeat.
+
+```json
+[
+  {
+    "installation_id": "3f2b9c1e-8a4d-4e7f-9b1a-0c2d3e4f5a6b",
+    "mount":           "/radio",
+    "platform":        "android",
+    "app_version":     "1.4.0",
+    "user":            "venue@example.com",
+    "ip":              "203.0.113.1",
+    "country_code":    "BR",
+    "user_agent":      "okhttp/4.12.0",
+    "connected_at":    "2024-11-01T14:02:00Z",
+    "last_seen":       "2024-11-01T14:32:00Z"
+  }
+]
+```
+
+### `POST /api/mounts/:name/listen`
+
+Heartbeat from an app installation playing the mount. Send it when playback starts, every 5 minutes while it plays, and once with `"playing": false` when it stops. Each `installation_id` counts once per mount, and an installation is on one mount at a time.
+
+```json
+{
+  "installation_id": "3f2b9c1e-8a4d-4e7f-9b1a-0c2d3e4f5a6b",
+  "platform":        "ios",
+  "app_version":     "1.4.0",
+  "user":            "venue@example.com",
+  "playing":         true
+}
+```
+
+`installation_id` is required (8–128 characters of `A–Z a–z 0–9 . _ : -`). `playing` defaults to `true`.
+
+**Response** — `{"mount": "/radio", "app_listeners": 3}`. `400` for a bad body or id, `404` for an unknown mount.
+
+App listeners are included in the mount's `listeners` total; `app_listeners` is their share.
+
 ---
 
 ## Mounts
@@ -77,6 +118,7 @@ A mount is a named stream endpoint. The name is used as the path segment in stre
   "bitrate":     "128k",
   "status":      "live",
   "listeners":   5,
+  "app_listeners": 2,
   "created_at":  "2024-11-01T10:00:00Z",
   "player_station_name":  "KAST FM",
   "player_accent":        "#3b82f6",

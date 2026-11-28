@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { api, type APIStatus, type APIMount } from "@/lib/api"
+import { api, type APIStatus, type APIMount, effectiveRadioName } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useI18n } from "@/lib/i18n"
 
@@ -110,7 +110,9 @@ export default function OverviewPage() {
   }, [])
 
   const liveMounts     = apiMounts?.filter((m) => m.status === "live") ?? []
+  // `listeners` already includes app installations; `app_listeners` is their share.
   const totalListeners = apiMounts?.reduce((s, m) => s + m.listeners, 0) ?? 0
+  const appListeners   = apiMounts?.reduce((s, m) => s + (m.app_listeners ?? 0), 0) ?? 0
 
   return (
     <div>
@@ -149,6 +151,9 @@ export default function OverviewPage() {
             </span>
             {totalListeners > 0 && (
               <span className="text-[11px] text-emerald-400 font-mono">{t("live")}</span>
+            )}
+            {appListeners > 0 && (
+              <span className="text-[11px] text-ink-500 font-mono">{t("{n} in apps", { n: appListeners })}</span>
             )}
           </div>
         </div>
@@ -270,6 +275,9 @@ export default function OverviewPage() {
                     }
                   />
                   <span className="font-mono text-[13px] text-ink-100 truncate">{mount.name}</span>
+                  {effectiveRadioName(mount) && (
+                    <span className="text-[12px] text-ink-400 truncate">{effectiveRadioName(mount)}</span>
+                  )}
                 </div>
                 <span className={cn(
                   "text-[11px] font-mono",

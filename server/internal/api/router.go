@@ -44,6 +44,10 @@ const (
 	loginRateLimit = 10               // max login attempts per IP per minute
 )
 
+// App installations send a heartbeat every 5 minutes while playing; one lost
+// heartbeat (plus slack) is tolerated before the listener drops.
+const appListenerTTL = 11 * time.Minute
+
 // NewApp builds and returns the Fiber application.
 func NewApp(
 	cfg *config.Config,
@@ -93,6 +97,7 @@ func NewApp(
 
 	// ── HLS streaming — unauthenticated, high-volume ─────────────────────────
 	listenerTrack := listener.New(listenerTTL)
+	appTrack := listener.NewAppTracker(appListenerTTL)
 
 	// Background sweep: expire stale entries and push counts to every mount.
 	// Iterating all mounts (not just those in the tracker) ensures a mount
@@ -103,9 +108,11 @@ func NewApp(
 		defer ticker.Stop()
 		for range ticker.C {
 			counts := listenerTrack.Sweep()
+			appCounts := appTrack.Sweep()
 			for _, mt := range mounts.List() {
-				n := counts[mt.Name]
-				mounts.SetListeners(mt.Name, n)
+				app := appCounts[mt.Name]
+				n := counts[mt.Name] + app
+				mounts.SetListenerCounts(mt.Name, n, app)
 				if webhooks != nil && n != prevCounts[mt.Name] {
 					prevCounts[mt.Name] = n
 					webhooks.Emit("listener.count.changed", map[string]any{
@@ -145,7 +152,8 @@ func NewApp(
 			// Skip the bookkeeping when the value isn't a real IP.
 			if net.ParseIP(ip) != nil {
 				count, keys := listenerTrack.TouchDebug("/"+mountName, ip, c.Get("User-Agent"))
-				mounts.SetListeners("/"+mountName, count)
+				app := appTrack.Count("/" + mountName)
+				mounts.SetListenerCounts("/"+mountName, count+app, app)
 				slog.Debug("hls: listener touch",
 					"mount", mountName,
 					"ip", ip,
@@ -311,6 +319,45 @@ func NewApp(
 		}
 		return respond.OK(c, entries)
 	})
+	// App listeners: mobile/desktop installations reporting by heartbeat.
+	api.Get("/listeners/apps", func(c *fiber.Ctx) error {
+		return respond.OK(c, appTrack.All())
+	})
+	// POST /api/mounts/:name/listen — an app installation heartbeat, sent while
+	// it plays the mount (every 5 min) and once with "playing": false on stop.
+	api.Post("/mounts/:name/listen", func(c *fiber.Ctx) error {
+		mountName := "/" + c.Params("name")
+		var body struct {
+			InstallationID string `json:"installation_id"`
+			Platform       string `json:"platform"`
+			AppVersion     string `json:"app_version"`
+			User           string `json:"user"`
+			Playing        *bool  `json:"playing"`
+		}
+		if err := c.BodyParser(&body); err != nil {
+			return respond.Error(c, fiber.StatusBadRequest, "invalid JSON")
+		}
+		if !listener.ValidInstallationID(body.InstallationID) {
+			return respond.Error(c, fiber.StatusBadRequest, "invalid installation_id")
+		}
+		if _, err := mounts.Get(mountName); err != nil {
+			return respond.Error(c, fiber.StatusNotFound, "mount not found")
+		}
+		var app int
+		if body.Playing != nil && !*body.Playing {
+			app = appTrack.Remove(mountName, body.InstallationID)
+		} else {
+			app = appTrack.Touch(mountName, listener.AppHeartbeat{
+				InstallationID: body.InstallationID,
+				Platform:       clip(body.Platform, 32),
+				AppVersion:     clip(body.AppVersion, 32),
+				User:           clip(body.User, 254),
+				IP:             c.IP(),
+				UserAgent:      clip(c.Get("User-Agent"), 256),
+			})
+		}
+		return respond.OK(c, fiber.Map{"mount": mountName, "app_listeners": app})
+	})
 
 	api.Get("/mounts", mh.List)
 	api.Post("/mounts", mh.Create)
@@ -401,6 +448,15 @@ func NewApp(
 	api.Delete("/schedules/:id", adminOnly, sch.Delete)
 
 	return app
+}
+
+// clip trims s and caps it at max bytes, so a client cannot store arbitrary-size labels.
+func clip(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if len(s) > max {
+		return s[:max]
+	}
+	return s
 }
 
 // extractBearer pulls the source password from the Authorization header.

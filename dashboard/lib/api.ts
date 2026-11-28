@@ -74,6 +74,8 @@ export type APIMount = {
   bitrate:              string
   status:               "idle" | "live" | "error"
   listeners:            number
+  /** Share of `listeners` that are app installations (mobile/desktop heartbeats). */
+  app_listeners?:       number
   created_at:           string
   player_station_name:  string
   player_accent:        string
@@ -336,6 +338,20 @@ export type APIListener = {
   user_agent:    string
 }
 
+/** An app installation (WorkPlay mobile/desktop) playing a mount — GET /api/listeners/apps. */
+export type APIAppListener = {
+  installation_id: string
+  mount:           string
+  platform:        string
+  app_version:     string
+  user:            string
+  ip:              string
+  country_code:    string
+  user_agent:      string
+  connected_at:    string
+  last_seen:       string
+}
+
 export type APIWebhook = {
   id:         string
   url:        string
@@ -425,6 +441,8 @@ export const api = {
   /** GET /api/listeners */
   listeners: {
     list: () => apiFetch<APIListener[]>("/api/listeners"),
+    /** GET /api/listeners/apps */
+    apps: () => apiFetch<APIAppListener[]>("/api/listeners/apps"),
   },
 
   /** GET /api/settings — PATCH /api/settings */

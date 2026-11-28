@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { RefreshCw } from "lucide-react"
-import { api, type APIListener, type APIMount, APIError } from "@/lib/api"
+import { api, type APIListener, type APIAppListener, type APIMount, APIError, effectiveRadioName } from "@/lib/api"
 import { cn, formatInTZ } from "@/lib/utils"
 import { SettingsContext } from "@/app/(dashboard)/layout"
 import { useI18n, type TFunc } from "@/lib/i18n"
@@ -70,11 +70,48 @@ function parseUA(ua: string): string {
   return first.length > 14 ? first.slice(0, 14) + "…" : first
 }
 
+/** One row of the table: an HLS stream client or an app installation. */
+type Row = {
+  key:           string
+  kind:          "stream" | "app"
+  ip:            string
+  mount:         string
+  country_code:  string
+  user_agent:    string
+  last_seen:     string
+  connected_at?: string
+  /** App rows: "android" | "ios" | "desktop". */
+  platform?:     string
+  /** App rows: the venue signed in on that installation. */
+  user?:         string
+}
+
+function appClientLabel(platform: string, t: TFunc): string {
+  const p = platform.toLowerCase()
+  if (p === "android") return t("Android app")
+  if (p === "ios")     return t("iOS app")
+  if (p === "desktop" || p === "web") return t("Desktop app")
+  return t("App")
+}
+
+function fromStream(l: APIListener, i: number): Row {
+  return { key: `s-${l.ip}-${l.mount}-${i}`, kind: "stream", ...l }
+}
+
+function fromApp(a: APIAppListener): Row {
+  return {
+    key: `a-${a.installation_id}`, kind: "app", ip: a.ip, mount: a.mount,
+    country_code: a.country_code, user_agent: a.user_agent,
+    last_seen: a.last_seen, connected_at: a.connected_at,
+    platform: a.platform, user: a.user,
+  }
+}
+
 // ── Row ──
 
-function ListenerRow({ entry, mountNames }: { entry: APIListener; mountNames: Map<string, string> }) {
+function ListenerRow({ entry, radioNames }: { entry: Row; radioNames: Map<string, string> }) {
   const { t, lang } = useI18n()
-  const mountLabel = mountNames.get(entry.mount) ?? entry.mount
+  const radioName  = radioNames.get(entry.mount)
   const since      = entry.connected_at
     ? fmtListeningDuration(entry.connected_at)
     : timeAgo(entry.last_seen, t)
@@ -88,17 +125,21 @@ function ListenerRow({ entry, mountNames }: { entry: APIListener; mountNames: Ma
         </span>
       : <span className="text-ink-600">—</span>
 
-  const client = parseUA(entry.user_agent)
+  const client = entry.kind === "app" ? appClientLabel(entry.platform ?? "", t) : parseUA(entry.user_agent)
+  const clientTitle = [entry.user, entry.user_agent].filter(Boolean).join(" · ")
 
   return (
-    <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_90px_minmax(0,1fr)_72px] gap-3 px-1 py-3 items-center border-b border-ink-800/60 last:border-0">
-      <span className="font-mono text-[13px] text-ink-100 truncate" title={entry.ip}>{entry.ip}</span>
+    <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_100px_minmax(0,1.2fr)_72px] gap-3 px-1 py-3 items-center border-b border-ink-800/60 last:border-0">
+      <span className="font-mono text-[13px] text-ink-100 truncate" title={entry.ip}>{entry.ip || "—"}</span>
       <span className="text-[12.5px] font-mono truncate">{location}</span>
       <span
-        className="font-mono text-[11.5px] text-ink-400 truncate"
-        title={entry.user_agent || undefined}
+        className={cn("font-mono text-[11.5px] truncate", entry.kind === "app" ? "text-k-300" : "text-ink-400")}
+        title={clientTitle || undefined}
       >{client}</span>
-      <span className="font-mono text-[12.5px] text-k-400 truncate">{mountLabel}</span>
+      <span className="min-w-0">
+        <span className="block truncate text-[12.5px] text-ink-100">{radioName || "—"}</span>
+        <span className="block truncate font-mono text-[11px] text-k-400">{entry.mount}</span>
+      </span>
       <span className="text-right text-[11.5px] text-ink-500 font-mono">{since}</span>
     </div>
   )
@@ -109,7 +150,7 @@ function ListenerRow({ entry, mountNames }: { entry: APIListener; mountNames: Ma
 export default function ListenersPage() {
   const { timezone } = React.useContext(SettingsContext)
   const { t, tn } = useI18n()
-  const [listeners, setListeners] = React.useState<APIListener[] | null>(null)
+  const [listeners, setListeners] = React.useState<Row[] | null>(null)
   const [mounts,    setMounts]    = React.useState<APIMount[]>([])
   const [error,     setError]     = React.useState<string | null>(null)
   const [lastRefresh, setLastRefresh] = React.useState<Date>(new Date())
@@ -118,7 +159,13 @@ export default function ListenersPage() {
 
   const mountNames = React.useMemo(() => {
     const m = new Map<string, string>()
-    mounts.forEach(mt => m.set(mt.name, mt.player_station_name || mt.name))
+    mounts.forEach(mt => m.set(mt.name, effectiveRadioName(mt) || mt.player_station_name || mt.name))
+    return m
+  }, [mounts])
+
+  const radioNames = React.useMemo(() => {
+    const m = new Map<string, string>()
+    mounts.forEach(mt => m.set(mt.name, effectiveRadioName(mt) || mt.player_station_name))
     return m
   }, [mounts])
 
@@ -137,8 +184,13 @@ export default function ListenersPage() {
   const load = React.useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true)
     try {
-      const [ls, ms] = await Promise.all([api.listeners.list(), api.mounts.list()])
-      setListeners(ls)
+      // An older server without app listeners answers 404 here — show streams only.
+      const [ls, apps, ms] = await Promise.all([
+        api.listeners.list(),
+        api.listeners.apps().catch(() => [] as APIAppListener[]),
+        api.mounts.list(),
+      ])
+      setListeners([...ls.map(fromStream), ...apps.map(fromApp)])
       setMounts(ms)
       setLastRefresh(new Date())
       setError(null)
@@ -156,6 +208,7 @@ export default function ListenersPage() {
   }, [load])
 
   const total      = listeners?.length ?? 0
+  const appTotal   = listeners?.filter(l => l.kind === "app").length ?? 0
   const liveMounts = mounts.filter(m => m.status === "live").length
   const idleMounts = mounts.filter(m => m.status !== "live").length
 
@@ -194,6 +247,7 @@ export default function ListenersPage() {
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="text-[22px] font-bold text-ink-100">{listeners !== null ? total : "—"}</span>
             {total > 0 && <span className="text-[11px] text-emerald-400 font-mono">{t("live")}</span>}
+            {appTotal > 0 && <span className="text-[11px] text-ink-500 font-mono">{t("{n} in apps", { n: appTotal })}</span>}
           </div>
         </div>
         <div className="bg-ink-950 px-5 py-4">
@@ -260,15 +314,15 @@ export default function ListenersPage() {
         </div>
       ) : (
         <div className="border-t border-ink-800">
-          <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_90px_minmax(0,1fr)_72px] gap-3 px-1 py-2 text-[10.5px] uppercase tracking-wider text-ink-500 font-mono border-b border-ink-800">
+          <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_100px_minmax(0,1.2fr)_72px] gap-3 px-1 py-2 text-[10.5px] uppercase tracking-wider text-ink-500 font-mono border-b border-ink-800">
             <div>IP</div>
             <div>{t("Location")}</div>
             <div>{t("Client")}</div>
-            <div>{t("Mount")}</div>
+            <div>{t("Radio Name")}</div>
             <div className="text-right">{t("Since")}</div>
           </div>
-          {filtered.map((l, i) => (
-            <ListenerRow key={`${l.ip}-${l.mount}-${i}`} entry={l} mountNames={mountNames} />
+          {filtered.map(l => (
+            <ListenerRow key={l.key} entry={l} radioNames={radioNames} />
           ))}
         </div>
       )}

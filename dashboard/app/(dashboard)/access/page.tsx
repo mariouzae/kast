@@ -547,7 +547,14 @@ export default function AccessPage() {
       {/* ── App users table (Firebase) ───────────────────────────────────────── */}
       <div className="rounded-lg border border-ink-800 bg-ink-900">
         <div className="flex items-center justify-between px-4 py-3 border-b border-ink-800">
-          <h2 className="text-[13px] font-semibold text-ink-100">{t("App Users")}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-[13px] font-semibold text-ink-100">{t("App Users")}</h2>
+            {!appUsersLoading && !appUsersError && (
+              <span className="rounded-full bg-ink-800 px-2 py-0.5 font-mono text-[11px] text-ink-400 tabular-nums">
+                {appQuery ? `${filteredAppUsers.length} / ${appUsers.length}` : appUsers.length}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-500" />

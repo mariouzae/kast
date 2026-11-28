@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/select"
 import { Plus, Search, Copy, ChevronRight } from "lucide-react"
 import { toast } from "sonner"
-import { api, type APIMount } from "@/lib/api"
+import { api, type APIMount, effectiveRadioName } from "@/lib/api"
 import { SettingsContext } from "@/app/(dashboard)/layout"
 import { useI18n } from "@/lib/i18n"
 import {
@@ -19,7 +19,7 @@ import {
 
 export type Mount = {
   id: string; name: string; protocol: string; codec: string; bitrate: string
-  listeners: number; status: "idle" | "live" | "error"; created: string
+  listeners: number; appListeners: number; status: "idle" | "live" | "error"; created: string
   radioName: string; description: string; genre: string; website: string
   playerStationName: string; playerAccent: string; playerAccentSoft: string
   playerTheme: string; playerLayout: string; playerAmbient: boolean
@@ -31,7 +31,7 @@ export function adaptApiMount(m: APIMount): Mount {
   return {
     id: m.id, name: m.name, protocol: m.protocol || "HLS",
     codec: m.codec || "AAC", bitrate: m.bitrate || "128k",
-    listeners: m.listeners, status: m.status as Mount["status"],
+    listeners: m.listeners, appListeners: m.app_listeners ?? 0, status: m.status as Mount["status"],
     created: m.created_at.slice(0, 10), radioName: m.radio_name ?? "", description: m.description,
     genre: m.genre, website: m.website,
     playerStationName: m.player_station_name ?? "",
@@ -365,6 +365,10 @@ export default function MountsPage() {
                       <span className="text-[9.5px] px-1.5 py-px rounded bg-k-500/10 border border-k-500/30 text-k-300 font-mono shrink-0">{t("low-latency")}</span>
                     )}
                   </div>
+                  {(() => {
+                    const radio = effectiveRadioName({ radio_name: mount.radioName, description: mount.description })
+                    return radio && <div className="text-[12px] text-ink-300 truncate mt-0.5">{radio}</div>
+                  })()}
                   <div className="text-[11px] text-ink-500 font-mono mt-0.5">{t("created {date}", { date: mount.created })}</div>
                 </div>
               </div>
@@ -375,7 +379,10 @@ export default function MountsPage() {
                 {[mount.codec, mount.bitrate].filter(Boolean).join(" · ") || "—"}
               </span>
               <Sparkline data={mountHistory[mount.id] ?? [mount.listeners]} />
-              <span className="text-right text-[12.5px] font-mono text-ink-100">{mount.listeners}</span>
+              <span className="text-right text-[12.5px] font-mono text-ink-100">
+                {mount.listeners}
+                {mount.appListeners > 0 && <span className="block text-[10.5px] text-ink-500">{t("{n} in apps", { n: mount.appListeners })}</span>}
+              </span>
               <div className="row-actions flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
                 <KBtn title={t("Copy HLS URL")} onClick={() => {
                   const base = (publicUrl || `${window.location.protocol}//${window.location.hostname}:8080`).replace(/\/$/, "")

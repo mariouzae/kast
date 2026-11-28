@@ -26,19 +26,22 @@ const (
 
 // Mount describes a single stream endpoint.
 type Mount struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	RadioName      string    `json:"radio_name"`
-	Description    string    `json:"description"`
-	Genre          string    `json:"genre"`
-	Website        string    `json:"website"`
-	SourcePassword string    `json:"-"`
-	Protocol       string    `json:"protocol"`
-	Codec          string    `json:"codec"`
-	Bitrate        string    `json:"bitrate"`
-	Status         Status    `json:"status"`
-	Listeners      int       `json:"listeners"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	RadioName      string `json:"radio_name"`
+	Description    string `json:"description"`
+	Genre          string `json:"genre"`
+	Website        string `json:"website"`
+	SourcePassword string `json:"-"`
+	Protocol       string `json:"protocol"`
+	Codec          string `json:"codec"`
+	Bitrate        string `json:"bitrate"`
+	Status         Status `json:"status"`
+	Listeners      int    `json:"listeners"`
+	// AppListeners is the part of Listeners made of app installations
+	// (mobile/desktop) reporting by heartbeat; the rest are HLS clients.
+	AppListeners int       `json:"app_listeners"`
+	CreatedAt    time.Time `json:"created_at"`
 
 	PlayerStationName  string `json:"player_station_name"`
 	PlayerAccent       string `json:"player_accent"`
@@ -59,12 +62,12 @@ type Mount struct {
 type MetadataUpdate struct {
 	// RadioName is optional: nil leaves the stored value unchanged.
 	RadioName   *string `json:"radio_name"`
-	Description string `json:"description"`
-	Genre       string `json:"genre"`
-	Website     string `json:"website"`
-	Codec       string `json:"codec"`
-	Bitrate     string `json:"bitrate"`
-	Protocol    string `json:"protocol"`
+	Description string  `json:"description"`
+	Genre       string  `json:"genre"`
+	Website     string  `json:"website"`
+	Codec       string  `json:"codec"`
+	Bitrate     string  `json:"bitrate"`
+	Protocol    string  `json:"protocol"`
 }
 
 // PlayerConfigUpdate is the DTO for updating a mount's player config.
@@ -208,18 +211,18 @@ func (m *Manager) Create(req CreateRequest) (*Mount, error) {
 	}
 
 	mt := &Mount{
-		ID:             newID(),
-		Name:           req.Name,
-		RadioName:      strings.TrimSpace(req.RadioName),
-		Description:    req.Description,
-		Genre:          req.Genre,
-		Website:        req.Website,
-		SourcePassword: string(pwHash),
-		Protocol:       protocol,
-		Codec:          codec,
-		Bitrate:        bitrate,
-		Status:         StatusIdle,
-		CreatedAt:      time.Now().UTC(),
+		ID:                 newID(),
+		Name:               req.Name,
+		RadioName:          strings.TrimSpace(req.RadioName),
+		Description:        req.Description,
+		Genre:              req.Genre,
+		Website:            req.Website,
+		SourcePassword:     string(pwHash),
+		Protocol:           protocol,
+		Codec:              codec,
+		Bitrate:            bitrate,
+		Status:             StatusIdle,
+		CreatedAt:          time.Now().UTC(),
 		PlayerAccent:       "#E85D2F",
 		PlayerAccentSoft:   "rgba(232,93,47,0.16)",
 		PlayerTheme:        "dark",
@@ -270,6 +273,16 @@ func (m *Manager) SetListeners(name string, n int) {
 	}
 }
 
+// SetListenerCounts updates a mount's listener total and its app-listener share.
+func (m *Manager) SetListenerCounts(name string, total, app int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if mt, ok := m.mounts[name]; ok {
+		mt.Listeners = total
+		mt.AppListeners = app
+	}
+}
+
 // UpdatePlayerConfig saves player customisation settings for a mount.
 func (m *Manager) UpdatePlayerConfig(name string, cfg PlayerConfigUpdate) error {
 	m.mu.Lock()
@@ -278,14 +291,14 @@ func (m *Manager) UpdatePlayerConfig(name string, cfg PlayerConfigUpdate) error 
 	if !ok {
 		return ErrNotFound
 	}
-	mt.PlayerStationName  = cfg.StationName
-	mt.PlayerAccent       = cfg.Accent
-	mt.PlayerAccentSoft   = cfg.AccentSoft
-	mt.PlayerTheme        = cfg.Theme
-	mt.PlayerLayout       = cfg.Layout
-	mt.PlayerAmbient      = cfg.Ambient
-	mt.PlayerShowAbout    = cfg.ShowAbout
-	mt.PlayerShowHistory  = cfg.ShowHistory
+	mt.PlayerStationName = cfg.StationName
+	mt.PlayerAccent = cfg.Accent
+	mt.PlayerAccentSoft = cfg.AccentSoft
+	mt.PlayerTheme = cfg.Theme
+	mt.PlayerLayout = cfg.Layout
+	mt.PlayerAmbient = cfg.Ambient
+	mt.PlayerShowAbout = cfg.ShowAbout
+	mt.PlayerShowHistory = cfg.ShowHistory
 	mt.PlayerShowPlaylist = cfg.ShowPlaylist
 
 	_, err := m.db.Exec(`
@@ -323,8 +336,8 @@ func (m *Manager) UpdateMetadata(name string, req MetadataUpdate) error {
 		mt.RadioName = strings.TrimSpace(*req.RadioName)
 	}
 	mt.Description = req.Description
-	mt.Genre       = req.Genre
-	mt.Website     = req.Website
+	mt.Genre = req.Genre
+	mt.Website = req.Website
 
 	codec := strings.ToUpper(req.Codec)
 	if codec != "" {
@@ -371,8 +384,8 @@ func (m *Manager) UpdateJingleConfig(name string, cfg JingleConfigUpdate) error 
 	if cfg.EveryMinutes < 0 {
 		cfg.EveryMinutes = 0
 	}
-	mt.JinglePlaylistID   = cfg.PlaylistID
-	mt.JingleEveryTracks  = cfg.EveryTracks
+	mt.JinglePlaylistID = cfg.PlaylistID
+	mt.JingleEveryTracks = cfg.EveryTracks
 	mt.JingleEveryMinutes = cfg.EveryMinutes
 
 	_, err := m.db.Exec(`
@@ -441,9 +454,9 @@ func (m *Manager) load() error {
 
 	for rows.Next() {
 		var (
-			mt                                               Mount
-			createdAt                                        string
-			ambient, showAbout, showHistory, showPlaylist    int
+			mt                                            Mount
+			createdAt                                     string
+			ambient, showAbout, showHistory, showPlaylist int
 		)
 		if err := rows.Scan(
 			&mt.ID, &mt.Name, &mt.Description, &mt.Genre, &mt.Website, &mt.SourcePassword,
@@ -457,10 +470,10 @@ func (m *Manager) load() error {
 			return fmt.Errorf("mount: load scan: %w", err)
 		}
 		mt.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
-		mt.Status     = StatusIdle
-		mt.PlayerAmbient      = ambient != 0
-		mt.PlayerShowAbout    = showAbout != 0
-		mt.PlayerShowHistory  = showHistory != 0
+		mt.Status = StatusIdle
+		mt.PlayerAmbient = ambient != 0
+		mt.PlayerShowAbout = showAbout != 0
+		mt.PlayerShowHistory = showHistory != 0
 		mt.PlayerShowPlaylist = showPlaylist != 0
 		cp := mt
 		m.mounts[mt.Name] = &cp
