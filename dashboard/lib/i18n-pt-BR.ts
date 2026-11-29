@@ -643,6 +643,8 @@ export const ptBR: Record<string, string> = {
   "KAST_API_KEY is not configured": "KAST_API_KEY não configurada",
   "enabled, email, password and mount are required": "habilitado, e-mail, senha e ponto de montagem são obrigatórios",
   "Search by e-mail": "Buscar por e-mail",
+  "Search schedules": "Buscar agendamentos",
+  "No schedules match \"{query}\"": "Nenhum agendamento corresponde a \"{query}\"",
   "No users match \"{query}\"": "Nenhum usuário corresponde a \"{query}\"",
   "Users linked to this mount": "Usuários vinculados a este ponto",
   "No users linked to this mount yet": "Nenhum usuário vinculado a este ponto ainda",

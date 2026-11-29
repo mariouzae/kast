@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import {
-  CalendarClock, Plus, Pencil, Trash2, Check, X,
+  CalendarClock, Plus, Pencil, Trash2, Check, X, Search,
 } from "lucide-react"
 import { toast } from "sonner"
 import { useI18n, type TFunc } from "@/lib/i18n"
@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 import {
   api,
   type APISchedule, type CreateScheduleBody, type UpdateScheduleBody,
-  type APIMount, type APIPlaylist,
+  type APIMount, type APIPlaylist, effectiveRadioName,
 } from "@/lib/api"
 import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
@@ -453,6 +453,7 @@ export default function ScheduledPlaylistsPage() {
   const [editTarget,   setEditTarget]   = React.useState<APISchedule | undefined>()
   const [deleteTarget, setDeleteTarget] = React.useState<APISchedule | undefined>()
   const [deleting,     setDeleting]     = React.useState(false)
+  const [search,       setSearch]       = React.useState("")
   const { t, tn } = useI18n()
 
   async function load() {
@@ -477,6 +478,17 @@ export default function ScheduledPlaylistsPage() {
     (id: string) => playlists.find(p => p.id === id)?.name ?? id,
     [playlists],
   )
+
+  // Matches the schedule name, its mount, the mount's radio name, or the playlist.
+  const query = search.trim().toLowerCase()
+  const filtered = React.useMemo(() => {
+    if (!schedules || !query) return schedules ?? []
+    const radioOf = new Map(mounts.map(m => [m.name, effectiveRadioName(m)]))
+    return schedules.filter(s =>
+      [s.name, s.mount, radioOf.get(s.mount) ?? "", playlistName(s.playlist_id)]
+        .some(v => v.toLowerCase().includes(query)),
+    )
+  }, [schedules, mounts, query, playlistName])
 
   function openCreate() {
     setEditTarget(undefined)
@@ -583,6 +595,20 @@ export default function ScheduledPlaylistsPage() {
 
       {/* Table */}
       {!isLoading && schedules && schedules.length > 0 && (
+        <>
+        <div className="mb-3 flex justify-start">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-500" />
+            <Input
+              type="search"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder={t("Search schedules")}
+              aria-label={t("Search schedules")}
+              className="h-7 w-56 sm:w-72 pl-7 text-xs"
+            />
+          </div>
+        </div>
         <div className="border border-ink-800 rounded-lg overflow-hidden">
           <div className="grid grid-cols-[1.4fr_1fr_minmax(0,1.4fr)_1fr_80px_80px] gap-4 px-4 py-2 bg-ink-900/60 border-b border-ink-800 text-[10.5px] uppercase tracking-wider text-ink-500 font-mono">
             <div>{t("Name")}</div>
@@ -592,7 +618,12 @@ export default function ScheduledPlaylistsPage() {
             <div className="text-center">{t("Active")}</div>
             <div />
           </div>
-          {schedules.map(s => (
+          {filtered.length === 0 && (
+            <div className="px-4 py-10 text-center text-[12.5px] text-ink-500">
+              {t("No schedules match \"{query}\"", { query: search.trim() })}
+            </div>
+          )}
+          {filtered.map(s => (
             <ScheduleRow
               key={s.id}
               s={s}
@@ -603,6 +634,7 @@ export default function ScheduledPlaylistsPage() {
             />
           ))}
         </div>
+        </>
       )}
 
       {/* Info strip */}
