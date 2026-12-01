@@ -214,6 +214,18 @@ func TestSecureHeaders(t *testing.T) {
 	assert.Equal(t, "no-referrer", resp.Header.Get("Referrer-Policy"))
 }
 
+func TestSecureHeaders_NoCSPOnHLS(t *testing.T) {
+	app := fiber.New()
+	app.Use(middleware.SecureHeaders())
+	app.Get("/hls/:mount/*", func(c *fiber.Ctx) error { return c.SendString("#EXTM3U") })
+
+	req := httptest.NewRequest(http.MethodGet, "/hls/radio/index.m3u8", nil)
+	resp := do(t, app, req)
+
+	assert.Empty(t, resp.Header.Get("Content-Security-Policy"))
+	assert.Equal(t, "nosniff", resp.Header.Get("X-Content-Type-Options"))
+}
+
 // ── CORS ─────────────────────────────────────────────────────────────────────
 
 func TestCORS_AllowedOrigin(t *testing.T) {
