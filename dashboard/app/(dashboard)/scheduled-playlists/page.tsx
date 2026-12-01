@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import {
-  CalendarClock, Plus, Pencil, Trash2, Check, X, Search,
+  CalendarClock, Plus, Pencil, Trash2, Check, X, Search, ChevronsUpDown,
 } from "lucide-react"
 import { toast } from "sonner"
 import { useI18n, type TFunc } from "@/lib/i18n"
@@ -15,9 +15,10 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select"
+  Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
+} from "@/components/ui/command"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog"
@@ -69,6 +70,73 @@ function minutesToHHMM(m: number): string {
 function hhmmToMinutes(s: string): number {
   const [h, m] = s.split(":").map(Number)
   return (h || 0) * 60 + (m || 0)
+}
+
+// ── Searchable select (combobox) ─────────────────────────────────────────────
+
+type SearchableOption = { value: string; label: string; hint?: string; keywords?: string[] }
+
+function SearchableSelect({
+  value, onChange, options, placeholder, searchPlaceholder, emptyLabel, itemClassName,
+}: {
+  value:             string
+  onChange:          (v: string) => void
+  options:           SearchableOption[]
+  placeholder:       string
+  searchPlaceholder: string
+  emptyLabel:        string
+  itemClassName?:    string
+}) {
+  const [open, setOpen] = React.useState(false)
+  const listId = React.useId()
+  const selected = options.find(o => o.value === value)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-ink-700 bg-ink-900 px-3 text-left text-[13px] text-ink-100 outline-none focus-visible:border-k-500/50"
+        >
+          <span className={cn("truncate", itemClassName, !selected && "text-ink-500 font-sans")}>
+            {selected ? selected.label : placeholder}
+          </span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-ink-500" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-(--radix-popover-trigger-width) min-w-64 p-0 bg-ink-950 border-ink-800 text-ink-100"
+        align="start"
+        // Keep wheel/touch scrolling inside the list (the dialog would otherwise swallow it).
+        onWheel={e => e.stopPropagation()}
+        onTouchMove={e => e.stopPropagation()}
+      >
+        <Command>
+          <CommandInput placeholder={searchPlaceholder} />
+          <CommandList id={listId} className="max-h-64 overscroll-contain">
+            <CommandEmpty>{emptyLabel}</CommandEmpty>
+            <CommandGroup>
+              {options.map(o => (
+                <CommandItem
+                  key={o.value}
+                  value={o.value}
+                  keywords={o.keywords ?? [o.label]}
+                  data-checked={o.value === value}
+                  onSelect={() => { onChange(o.value); setOpen(false) }}
+                  className="text-[13px]"
+                >
+                  <span className={cn("truncate", itemClassName)}>{o.label}</span>
+                  {o.hint && <span className="truncate text-xs text-ink-500">{o.hint}</span>}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 // ── Form ──────────────────────────────────────────────────────────────────────
@@ -209,33 +277,29 @@ function ScheduleDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="text-[12px] text-ink-400 font-mono">{t("Mount")}</Label>
-              <Select value={form.mount} onValueChange={v => setForm(f => ({ ...f, mount: v }))}>
-                <SelectTrigger className="text-[13px] bg-ink-900 border-ink-700 text-ink-100">
-                  <SelectValue placeholder={t("Select mount")} />
-                </SelectTrigger>
-                <SelectContent className="bg-ink-950 border-ink-800 text-ink-100">
-                  {mounts.map(m => (
-                    <SelectItem key={m.name} value={m.name} className="text-[13px] font-mono">
-                      {m.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={form.mount}
+                onChange={v => setForm(f => ({ ...f, mount: v }))}
+                placeholder={t("Select mount")}
+                searchPlaceholder={t("Search mounts…")}
+                emptyLabel={t("No mounts found.")}
+                itemClassName="font-mono"
+                options={mounts.map(m => {
+                  const radio = effectiveRadioName(m)
+                  return { value: m.name, label: m.name, hint: radio, keywords: [m.name, radio] }
+                })}
+              />
             </div>
             <div className="space-y-1.5">
               <Label className="text-[12px] text-ink-400 font-mono">{t("Playlist")}</Label>
-              <Select value={form.playlist} onValueChange={v => setForm(f => ({ ...f, playlist: v }))}>
-                <SelectTrigger className="text-[13px] bg-ink-900 border-ink-700 text-ink-100">
-                  <SelectValue placeholder={t("Select playlist")} />
-                </SelectTrigger>
-                <SelectContent className="bg-ink-950 border-ink-800 text-ink-100">
-                  {playlists.map(p => (
-                    <SelectItem key={p.id} value={p.id} className="text-[13px]">
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                value={form.playlist}
+                onChange={v => setForm(f => ({ ...f, playlist: v }))}
+                placeholder={t("Select playlist")}
+                searchPlaceholder={t("Search playlists…")}
+                emptyLabel={t("No playlists found.")}
+                options={playlists.map(p => ({ value: p.id, label: p.name, keywords: [p.name] }))}
+              />
             </div>
           </div>
 

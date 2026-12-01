@@ -313,6 +313,7 @@ export const ptBR: Record<string, string> = {
   "No mounts match your filters": "Nenhum ponto de montagem corresponde aos filtros",
   "No mounts yet": "Nenhum ponto de montagem ainda",
   "No mounts yet — click \"New Mount\" above": "Nenhum ponto de montagem ainda — clique em \"Novo ponto de montagem\" acima",
+  "No mounts found.": "Nenhum ponto de montagem encontrado.",
   "No playlists found.": "Nenhuma playlist encontrada.",
   "No playlists yet": "Nenhuma playlist ainda",
   "No playlists — create one from the Playlists page": "Nenhuma playlist — crie uma na página Playlists",
