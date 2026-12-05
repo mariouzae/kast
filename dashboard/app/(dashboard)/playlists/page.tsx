@@ -1185,6 +1185,7 @@ export default function PlaylistsPage() {
   const [dirtyIds, setDirtyIds]     = React.useState<Set<string>>(new Set())
   const [newOpen, setNewOpen]       = React.useState(false)
   const [ytOpen, setYtOpen]         = React.useState(false)
+  const [plSearch, setPlSearch]     = React.useState("")
   const { t, tn } = useI18n()
 
   const tracksByPath = React.useMemo(() => new Map(library.map((t) => [t.path, t])), [library])
@@ -1213,6 +1214,12 @@ export default function PlaylistsPage() {
   }, [])
 
   const selected = playlists.find((p) => p.id === selectedId) ?? null
+
+  const plQuery = plSearch.trim().toLowerCase()
+  const filteredPlaylists = React.useMemo(
+    () => plQuery ? playlists.filter((p) => p.name.toLowerCase().includes(plQuery)) : playlists,
+    [playlists, plQuery],
+  )
 
   const updatePlaylist = (updated: Playlist) => {
     const prev = playlists.find((p) => p.id === updated.id)
@@ -1300,6 +1307,20 @@ export default function PlaylistsPage() {
             </button>
           </div>
         </div>
+        {!loading && playlists.length > 0 && (
+          <div className="shrink-0 border-b border-ink-800 px-2 py-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-500 h-3 w-3" />
+              <input
+                type="search"
+                className="h-7 w-full bg-ink-950 border border-ink-800 pl-7 pr-2 text-[12px] text-ink-100 placeholder:text-ink-600 focus:border-k-500/50 focus:outline-none"
+                placeholder={t("Search playlists…")}
+                aria-label={t("Search playlists…")}
+                value={plSearch} onChange={(e) => setPlSearch(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
           {loading ? (
             <div className="flex flex-col items-center gap-2 py-12 text-ink-500">
@@ -1312,8 +1333,12 @@ export default function PlaylistsPage() {
               <p className="text-[12px]">{t("No playlists yet")}</p>
               <button onClick={() => setNewOpen(true)} className="text-[11.5px] text-k-400 hover:text-k-300 transition-colors">{t("Create one →")}</button>
             </div>
+          ) : filteredPlaylists.length === 0 ? (
+            <div className="py-10 text-center text-[12px] text-ink-500">
+              {t("No playlists match \"{query}\"", { query: plSearch.trim() })}
+            </div>
           ) : (
-            playlists.map((pl) => {
+            filteredPlaylists.map((pl) => {
               const trackCount = pl.trackPaths.length
               const dur = totalDurationLabel(pl.trackPaths, tracksByPath)
               const isActive = selectedId === pl.id

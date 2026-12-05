@@ -645,6 +645,7 @@ export const ptBR: Record<string, string> = {
   "enabled, email, password and mount are required": "habilitado, e-mail, senha e ponto de montagem são obrigatórios",
   "Search by e-mail": "Buscar por e-mail",
   "Search schedules": "Buscar agendamentos",
+  "No playlists match \"{query}\"": "Nenhuma playlist corresponde a \"{query}\"",
   "No schedules match \"{query}\"": "Nenhum agendamento corresponde a \"{query}\"",
   "No users match \"{query}\"": "Nenhum usuário corresponde a \"{query}\"",
   "Users linked to this mount": "Usuários vinculados a este ponto",
