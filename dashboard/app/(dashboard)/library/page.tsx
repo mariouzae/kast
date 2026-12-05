@@ -969,20 +969,30 @@ export default function LibraryPage() {
   })
 
   type FolderEntry = { name: string; path: string; count: number; durationSec: number }
+  // Browsing: the direct subfolders of the current folder. Searching: every
+  // folder below it (at any depth) whose name matches. Counts always cover
+  // all tracks inside the folder, including its subfolders.
   const subfolders: FolderEntry[] = React.useMemo(() => {
-    if (filtering) return []
-    const byName = new Map<string, FolderEntry>()
+    const q = search.trim().toLowerCase()
+    if (filtering && !q) return []
+    const byPath = new Map<string, FolderEntry>()
     const prefix = currentFolder === "" ? "" : currentFolder + "/"
+    const add = (path: string, t: Track) => {
+      const e = byPath.get(path) ?? { name: path.split("/").pop()!, path, count: 0, durationSec: 0 }
+      e.count++; e.durationSec += t.durationSec
+      byPath.set(path, e)
+    }
     for (const t of scoped) {
       if (t.relFolder === currentFolder) continue
-      const name = t.relFolder.slice(prefix.length).split("/")[0]
-      const e = byName.get(name) ?? { name, path: prefix + name, count: 0, durationSec: 0 }
-      e.count++; e.durationSec += t.durationSec
-      byName.set(name, e)
+      const parts = t.relFolder.slice(prefix.length).split("/")
+      if (!q) { add(prefix + parts[0], t); continue }
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i].toLowerCase().includes(q)) add(prefix + parts.slice(0, i + 1).join("/"), t)
+      }
     }
-    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+    return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracks, currentFolder, filtering])
+  }, [tracks, currentFolder, filtering, search])
 
   const listedTracks = filtering ? filtered : filtered.filter((tk) => tk.relFolder === currentFolder)
   type Entry = { kind: "folder"; folder: FolderEntry } | { kind: "track"; track: Track; n: number }
@@ -1011,8 +1021,13 @@ export default function LibraryPage() {
   const allSelected   = entries.length > 0 && selectedCount === entries.length
   const toggleSelectAll = () =>
     setSelection(allSelected ? new Set() : new Set(entries.map(entryKey)))
-  const selectedFolders = subfolders.filter((f) => selection.has("f:" + f.path))
-  const selectedTracks  = listedTracks.filter((tk) => selection.has("t:" + tk.id))
+  // A search can list a folder next to folders/tracks inside it; anything
+  // inside a selected folder goes with it, so leave it out of the request.
+  const pickedFolders   = subfolders.filter((f) => selection.has("f:" + f.path))
+  const underPicked     = (rel: string, self?: string) =>
+    pickedFolders.some((f) => f.path !== self && (rel === f.path || rel.startsWith(f.path + "/")))
+  const selectedFolders = pickedFolders.filter((f) => !underPicked(f.path, f.path))
+  const selectedTracks  = listedTracks.filter((tk) => selection.has("t:" + tk.id) && !underPicked(tk.relFolder))
   // Tracks that will go: those in selected folders plus individually selected ones.
   const bulkTrackCount  = selectedFolders.reduce((n, f) => n + f.count, 0) + selectedTracks.length
 
@@ -1228,6 +1243,11 @@ export default function LibraryPage() {
                         >
                           {entry.folder.name}
                         </button>
+                        {filtering && entry.folder.path.includes("/", currentFolder ? currentFolder.length + 1 : 0) && (
+                          <div className="truncate text-[11px] font-normal text-muted-foreground" title={entry.folder.path}>
+                            {entry.folder.path.slice(currentFolder ? currentFolder.length + 1 : 0, entry.folder.path.lastIndexOf("/"))}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell colSpan={6} className="text-xs text-muted-foreground">
                         {tn(entry.folder.count, "{n} track", "{n} tracks")} · {fmtTotal(entry.folder.durationSec)}
