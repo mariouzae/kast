@@ -1,10 +1,12 @@
 # Production stack — pulls prebuilt images from Docker Hub (no source needed).
 #
 # On the server you only need: this file, Caddyfile, and .env
+# (plus portal.env when the WorkPlay portal runs here — see the portal service).
 #   docker compose -f docker-compose.prod.yml pull
 #   docker compose -f docker-compose.prod.yml up -d
 #
 # Pin KAST_TAG in .env (e.g. b448cf7) to deploy a specific build; defaults to latest.
+# Same for the portal with PORTAL_TAG.
 
 volumes:
   kast_config:  # Persists generated kast.toml across container restarts
@@ -64,6 +66,22 @@ services:
     depends_on:
       - server
 
+  # WorkPlay customer portal (private image from the workplay-portal repo).
+  # Optional: starts only with the "portal" profile — set COMPOSE_PROFILES=portal
+  # and PORTAL_DOMAIN in .env. Its own settings (Firebase, Mercado Pago, Kast,
+  # PORTAL_URL…) go in portal.env, next to this file (template: the portal
+  # repo's .env.example). Pulling needs `docker login` (read-only token).
+  # Served by caddy (portal site in the Caddyfile); no host port is published.
+  portal:
+    image: mariouzae/workplay-portal:${PORTAL_TAG:-latest}
+    container_name: workplay-portal
+    profiles: ["portal"]
+    env_file:
+      - path: portal.env
+        required: false
+    restart: unless-stopped
+    logging: *logging
+
   caddy:
     image: caddy:2.8-alpine
     ports:
@@ -77,6 +95,9 @@ services:
     environment:
       - KAST_API_DOMAIN=${KAST_API_DOMAIN:-}
       - KAST_DASHBOARD_DOMAIN=${KAST_DASHBOARD_DOMAIN:-}
+      # WorkPlay portal site (see Caddyfile), only when PORTAL_DOMAIN is set.
+      - PORTAL_DOMAIN=${PORTAL_DOMAIN:-}
+      - PORTAL_SITE=${PORTAL_DOMAIN:+-site}
       - ACME_EMAIL=${ACME_EMAIL:-}
     restart: unless-stopped
     logging: *logging

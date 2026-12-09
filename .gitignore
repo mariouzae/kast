@@ -52,6 +52,7 @@ pnpm-debug.log*
 # env files
 .env
 .env*.local
+portal.env
 
 # claude
 .claude/

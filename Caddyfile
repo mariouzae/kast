@@ -39,3 +39,20 @@
 	encode gzip zstd
 	reverse_proxy dashboard:3000
 }
+
+# WorkPlay customer portal (optional "portal" service in docker-compose.prod.yml)
+# — configured only when PORTAL_DOMAIN is set in .env. Compose then sets
+# PORTAL_SITE=-site, so the import below picks (portal-site); otherwise
+# PORTAL_SITE is empty and it picks the empty (portal) snippet: no portal site.
+# Caddy has no conditionals, hence the two snippets.
+(portal) {
+}
+
+(portal-site) {
+	{$PORTAL_DOMAIN} {
+		encode gzip zstd
+		reverse_proxy workplay-portal:3000
+	}
+}
+
+import portal{$PORTAL_SITE}
