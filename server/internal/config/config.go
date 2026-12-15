@@ -22,6 +22,15 @@ type Config struct {
 	SSL     SSLConfig     `toml:"ssl"`
 	WebRTC  WebRTCConfig  `toml:"webrtc"`
 	Log     LogConfig     `toml:"log"`
+	// Firebase identifies mobile-app users (Chamadas API). Optional.
+	Firebase FirebaseConfig `toml:"firebase"`
+}
+
+// FirebaseConfig lets Kast verify Firebase Auth ID tokens sent by the mobile
+// app. ProjectID is the Firebase project ID; KAST_FIREBASE_PROJECT_ID
+// overrides it. Empty disables the /app endpoints (they answer 503).
+type FirebaseConfig struct {
+	ProjectID string `toml:"project_id"`
 }
 
 type ServerConfig struct {
@@ -179,6 +188,9 @@ func (c *Config) validate() error {
 	}
 	if c.Log.Format == "" {
 		c.Log.Format = "text"
+	}
+	if v := strings.TrimSpace(os.Getenv("KAST_FIREBASE_PROJECT_ID")); v != "" {
+		c.Firebase.ProjectID = v
 	}
 
 	if len(errs) > 0 {

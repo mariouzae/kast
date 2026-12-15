@@ -19,6 +19,7 @@ import (
 	"github.com/riza/kast/internal/api"
 	"github.com/riza/kast/internal/apikey"
 	"github.com/riza/kast/internal/authmanager"
+	"github.com/riza/kast/internal/chamada"
 	"github.com/riza/kast/internal/config"
 	"github.com/riza/kast/internal/db"
 	"github.com/riza/kast/internal/djmanager"
@@ -104,8 +105,10 @@ func buildTestEnvWithSeed(t *testing.T, seed func(d *sql.DB, scanDir string)) *t
 	require.NoError(t, err)
 	keys, err := apikey.NewManager(d)
 	require.NoError(t, err)
+	chamadas, err := chamada.NewManager(d, t.TempDir(), []string{".mp3"})
+	require.NoError(t, err)
 	var logLevel slog.LevelVar
-	app := api.NewApp(cfg, "", auth, mounts, scanner, segmenter, src, pls, djm, ytm, nil, lsm, schedules, keys, &logLevel)
+	app := api.NewApp(cfg, "", auth, mounts, scanner, segmenter, src, pls, djm, ytm, nil, lsm, schedules, keys, chamadas, &logLevel)
 	t.Cleanup(func() { app.Shutdown() }) //nolint:errcheck
 
 	return &testEnv{app: app, auth: auth, mounts: mounts, playlists: pls, keys: keys}

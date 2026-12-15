@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/riza/kast/internal/api/respond"
+	"github.com/riza/kast/internal/chamada"
 	"github.com/riza/kast/internal/djmanager"
 	"github.com/riza/kast/internal/mount"
 	"github.com/riza/kast/internal/webhook"
@@ -16,6 +17,7 @@ type Mounts struct {
 	Manager   *mount.Manager
 	DJManager *djmanager.Manager
 	Webhooks  *webhook.Manager
+	Chamadas  *chamada.Manager // optional; its Chamadas go with a deleted mount
 }
 
 // List godoc: GET /api/mounts
@@ -102,6 +104,11 @@ func (h *Mounts) Delete(c *fiber.Ctx) error {
 	name := "/" + c.Params("name")
 	if err := h.Manager.Delete(name); errors.Is(err, mount.ErrNotFound) {
 		return respond.Error(c, fiber.StatusNotFound, "mount not found")
+	}
+	if h.Chamadas != nil {
+		if err := h.Chamadas.DeleteMount(name); err != nil {
+			slog.Warn("mount delete: remove chamadas", "mount", name, "err", err)
+		}
 	}
 	if h.Webhooks != nil {
 		h.Webhooks.Emit("mount.deleted", fiber.Map{"name": name})

@@ -16,10 +16,12 @@ services:
       - ./server/data/mounts:/app/data/mounts
       - ./server/data/library:/app/data/library
       - ./server/data/playlists:/app/data/playlists
+      - ./server/data/chamadas:/app/data/chamadas
       - ./server/data/kast.db:/app/data/kast.db
     restart: unless-stopped
     environment:
       - GOGC=100
+      - KAST_FIREBASE_PROJECT_ID=${KAST_FIREBASE_PROJECT_ID:-}
 
   dashboard:
     image: node:20-alpine
