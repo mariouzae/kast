@@ -47,6 +47,9 @@ type Track struct {
 
 // Scanner manages the in-memory track list and background scanning.
 type Scanner struct {
+	// scanMu runs scans one at a time: each replaces the whole index, so an older
+	// overlapping scan finishing last would drop files a newer one had found.
+	scanMu sync.Mutex
 	mu         sync.RWMutex
 	tracks     []*Track
 	scanDirs   []string
@@ -381,6 +384,9 @@ type scanEntry struct {
 // Files whose mtime matches the cached value are reused without re-probing;
 // new or changed files are probed with ffprobe in parallel.
 func (s *Scanner) Scan(ctx context.Context) error {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+
 	// Snapshot in-memory tracks for incremental matching (path → track).
 	s.mu.RLock()
 	existing := make(map[string]*Track, len(s.tracks))

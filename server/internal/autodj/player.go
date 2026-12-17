@@ -64,6 +64,8 @@ type Player struct {
 	tracksSinceJingle int
 	lastJingleAt      time.Time
 	jingleNext        int // sequential cursor into jingle.Tracks for variety
+	lastJinglePath    string
+	jingleSource      func() JingleConfig // re-read before every pick; nil = fixed config
 }
 
 // NewPlayer creates a Player with the given track list and mode.
@@ -107,6 +109,58 @@ func (p *Player) SetJingles(cfg JingleConfig, onJingleStart func(*library.Track)
 	if cfg.Enabled() && len(cfg.Tracks) > 1 {
 		p.jingleNext = rand.IntN(len(cfg.Tracks))
 	}
+}
+
+// SetJingleSource makes the player re-read its jingle config from src before
+// picking each track, so changes to the pool or the cadence take effect at the
+// next track boundary without restarting the stream. Call before Start().
+func (p *Player) SetJingleSource(src func() JingleConfig) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.jingleSource = src
+}
+
+// refreshJingles applies the current config from the jingle source, if any.
+// The cadence counters are kept: they count what has actually played, which is
+// also how /sync rebuilds them, so its predictions stay right. The cursor
+// continues after the last jingle played when that one is still in the pool.
+func (p *Player) refreshJingles() {
+	p.mu.Lock()
+	src := p.jingleSource
+	p.mu.Unlock()
+	if src == nil {
+		return
+	}
+	cfg := src() // takes other managers' locks: never call it holding p.mu
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !samePaths(p.jingle.Tracks, cfg.Tracks) {
+		next := 0
+		if n := len(cfg.Tracks); n > 0 && len(p.jingle.Tracks) > 0 {
+			next = p.jingleNext % n
+		}
+		for i, t := range cfg.Tracks {
+			if t.Path == p.lastJinglePath {
+				next = (i + 1) % len(cfg.Tracks)
+				break
+			}
+		}
+		p.jingleNext = next
+	}
+	p.jingle = cfg
+}
+
+func samePaths(a, b []*library.Track) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Path != b[i].Path {
+			return false
+		}
+	}
+	return true
 }
 
 // Start begins playback, piping audio through ffmpegPipe into the HLS segmenter.
@@ -187,6 +241,7 @@ func (p *Player) loop(ctx context.Context, out io.WriteCloser) {
 		if ctx.Err() != nil {
 			return
 		}
+		p.refreshJingles()
 		track, isJingle := p.nextTrack()
 		if track == nil {
 			slog.Info("autodj: no tracks, stopping")
@@ -349,6 +404,7 @@ func (p *Player) pickJingleLocked() *library.Track {
 	p.jingleNext = (p.jingleNext + 1) % len(p.jingle.Tracks)
 	p.tracksSinceJingle = 0
 	p.lastJingleAt = time.Now()
+	p.lastJinglePath = t.Path
 	return t
 }
 

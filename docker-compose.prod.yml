@@ -13,6 +13,7 @@ volumes:
   kast_data:    # Persists kast.db (SQLite); subdirs are overlaid by bind mounts below
   caddy_data:   # Let's Encrypt certificates and ACME account
   caddy_config:
+  portal_data:  # WorkPlay portal: virtual announcer spots
 
 x-logging: &logging
   driver: json-file
@@ -79,6 +80,8 @@ services:
     env_file:
       - path: portal.env
         required: false
+    volumes:
+      - portal_data:/app/data
     restart: unless-stopped
     logging: *logging
 

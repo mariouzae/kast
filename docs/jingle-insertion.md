@@ -41,7 +41,7 @@ Tracks are played in a sequential cycle through the pool, starting at a random o
 
 ## Interaction with Scheduled Playlists
 
-Jingle configuration is read from the mount at session-start time. When a [scheduled playlist](scheduled-playlists.md) activates a mount, it inherits the mount's current jingle settings.
+Jingle configuration is re-read before every track, so changes to the playlist, the frequency or the files take effect at the next track boundary, without restarting AutoDJ. When a [scheduled playlist](scheduled-playlists.md) activates a mount, it inherits the mount's current jingle settings.
 
 ## Webhook Events
 

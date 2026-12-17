@@ -197,3 +197,44 @@ func TestJingle_OnJingleStartCallback(t *testing.T) {
 	// Pattern M J M J → two jingles seen.
 	assert.Equal(t, []string{"j-1", "j-1"}, jingleHits)
 }
+
+// step refreshes and picks, as the playback loop does at each track boundary.
+func step(p *Player) string {
+	p.refreshJingles()
+	t, isJingle := p.nextTrack()
+	if isJingle {
+		return "J:" + t.ID
+	}
+	return t.ID
+}
+
+func TestJingleSource_EnabledMidSession(t *testing.T) {
+	var cfg JingleConfig
+	p := NewPlayer(mkTracks("m", 3), ModeSequential, 0, "", nil)
+	p.SetJingles(JingleConfig{}, nil)
+	p.SetJingleSource(func() JingleConfig { return cfg })
+	assert.Equal(t, []string{"m-1", "m-2", "m-3"}, []string{step(p), step(p), step(p)})
+
+	// Three tracks have played, so an "every 2" rule is already due.
+	cfg = JingleConfig{Tracks: mkTracks("j", 1), EveryTracks: 2}
+	assert.Equal(t, []string{"J:j-1", "m-1", "m-2", "J:j-1"}, []string{step(p), step(p), step(p), step(p)})
+
+	cfg = JingleConfig{}
+	assert.Equal(t, []string{"m-3", "m-1", "m-2"}, []string{step(p), step(p), step(p)})
+}
+
+func TestJingleSource_PoolChangeKeepsRotation(t *testing.T) {
+	pool := mkTracks("j", 3)
+	cfg := JingleConfig{Tracks: pool[:2], EveryTracks: 1}
+	p := NewPlayer(mkTracks("m", 1), ModeSequential, 0, "", nil)
+	p.SetJingleSource(func() JingleConfig { return cfg })
+	assert.Equal(t, []string{"m-1", "J:j-1", "m-1", "J:j-2"}, []string{step(p), step(p), step(p), step(p)})
+
+	// A jingle added after the last one played is next, not a repeat.
+	cfg.Tracks = pool
+	assert.Equal(t, []string{"m-1", "J:j-3", "m-1", "J:j-1"}, []string{step(p), step(p), step(p), step(p)})
+
+	// Shrinking the pool below the cursor must not panic.
+	cfg.Tracks = pool[2:]
+	assert.Equal(t, []string{"m-1", "J:j-3"}, []string{step(p), step(p)})
+}

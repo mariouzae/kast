@@ -164,19 +164,20 @@ func (m *Manager) Start(
 
 	// Start the AutoDJ player in a background goroutine.
 	player := autodj.NewPlayer(tracks, mode, crossfadeMs, startFromPath, trackCb)
-	if jingle.Enabled() {
-		jingleCb := func(t *library.Track) {
-			if m.webhooks != nil {
-				m.webhooks.Emit("autodj.jingle.played", map[string]any{
-					"mount":       mountName,
-					"id":          t.ID,
-					"title":       t.Title,
-					"artist":      t.Artist,
-					"duration_ms": t.DurationMs,
-				})
-			}
+	// Set even when jingles are off: the source below can turn them on later.
+	player.SetJingles(jingle, func(t *library.Track) {
+		if m.webhooks != nil {
+			m.webhooks.Emit("autodj.jingle.played", map[string]any{
+				"mount":       mountName,
+				"id":          t.ID,
+				"title":       t.Title,
+				"artist":      t.Artist,
+				"duration_ms": t.DurationMs,
+			})
 		}
-		player.SetJingles(jingle, jingleCb)
+	})
+	if m.scanner != nil {
+		player.SetJingleSource(func() autodj.JingleConfig { return m.currentJingles(mountName) })
 	}
 	player.Start(sessCtx, pipeW) // goroutine; closes pipeW when done
 
@@ -364,6 +365,21 @@ func (m *Manager) Tracks(mountName string) (tracks []*library.Track, nowPlayingI
 		return nil, "", nil
 	}
 	return sess.player.Tracks()
+}
+
+// currentJingles resolves the mount's jingle config against the library as it
+// is now. The library is only indexed when the mount has a jingle rule.
+func (m *Manager) currentJingles(mountName string) autodj.JingleConfig {
+	mt, err := m.mounts.Get(mountName)
+	if err != nil || mt.JinglePlaylistID == "" {
+		return autodj.JingleConfig{}
+	}
+	all := m.scanner.Tracks()
+	byPath := make(map[string]*library.Track, len(all))
+	for _, t := range all {
+		byPath[t.Path] = t
+	}
+	return m.ResolveJingles(mountName, byPath)
 }
 
 // ResolveJingles returns the jingle insertion config for a mount, looking up
