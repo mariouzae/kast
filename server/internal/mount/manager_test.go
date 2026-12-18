@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/riza/kast/internal/db"
 	"github.com/riza/kast/internal/mount"
@@ -390,4 +391,130 @@ func TestPersistence_PlayerConfig(t *testing.T) {
 	assert.Equal(t, "Persisted Radio", got.PlayerStationName)
 	assert.Equal(t, "light", got.PlayerTheme)
 	assert.False(t, got.PlayerAmbient)
+}
+
+// ── Jingle days ──────────────────────────────────────────────────────────────
+
+func jingleRule(days *int) mount.JingleConfigUpdate {
+	return mount.JingleConfigUpdate{
+		PlaylistID: "spots", EveryTracks: 4, Days: days, Timezone: "America/Sao_Paulo",
+		OffPlaylistID: "vinhetas", OffEveryTracks: 3,
+	}
+}
+
+func TestJingleDays_SavedAndReloaded(t *testing.T) {
+	d := testDB(t)
+	m, err := mount.NewManager(d)
+	require.NoError(t, err)
+	_, err = m.Create(baseReq)
+	require.NoError(t, err)
+	monday := 1 << time.Monday
+	require.NoError(t, m.UpdateJingleConfig("/mystream", jingleRule(&monday)))
+
+	again, err := mount.NewManager(d)
+	require.NoError(t, err)
+	mt, err := again.Get("/mystream")
+	require.NoError(t, err)
+	assert.Equal(t, monday, mt.JingleDays)
+	assert.Equal(t, "vinhetas", mt.JingleOffPlaylistID)
+	assert.Equal(t, 3, mt.JingleOffEveryTracks)
+
+	// Days start at midnight in Brasília, 03:00 UTC. 2026-12-21 is a Monday.
+	assert.False(t, mt.JingleOn(time.Date(2026, 12, 21, 2, 59, 0, 0, time.UTC)))
+	assert.True(t, mt.JingleOn(time.Date(2026, 12, 21, 3, 0, 0, 0, time.UTC)))
+	assert.True(t, mt.JingleOn(time.Date(2026, 12, 22, 2, 59, 0, 0, time.UTC)))
+	assert.False(t, mt.JingleOn(time.Date(2026, 12, 22, 3, 0, 0, 0, time.UTC)))
+}
+
+func TestJingleDays_Updates(t *testing.T) {
+	m := newManager(t)
+	_, err := m.Create(baseReq)
+	require.NoError(t, err)
+	get := func() *mount.Mount {
+		mt, err := m.Get("/mystream")
+		require.NoError(t, err)
+		return mt
+	}
+	monday, all, bad := 1<<time.Monday, 127, 128
+	require.NoError(t, m.UpdateJingleConfig("/mystream", jingleRule(&monday)))
+
+	// A client that doesn't know about days keeps them, unless it changes the playlist.
+	require.NoError(t, m.UpdateJingleConfig("/mystream", mount.JingleConfigUpdate{PlaylistID: "spots", EveryTracks: 8}))
+	assert.Equal(t, monday, get().JingleDays)
+	assert.Equal(t, 8, get().JingleEveryTracks)
+	require.NoError(t, m.UpdateJingleConfig("/mystream", mount.JingleConfigUpdate{PlaylistID: "other", EveryTracks: 8}))
+	assert.Zero(t, get().JingleDays)
+	assert.Empty(t, get().JingleOffPlaylistID)
+
+	// All seven days is the same as no limit.
+	require.NoError(t, m.UpdateJingleConfig("/mystream", jingleRule(&all)))
+	assert.Zero(t, get().JingleDays)
+
+	// Refused without changing anything.
+	assert.ErrorIs(t, m.UpdateJingleConfig("/mystream", jingleRule(&bad)), mount.ErrInvalidJingleLimits)
+	noZone := jingleRule(&monday)
+	noZone.Timezone = "Nowhere/Land"
+	assert.ErrorIs(t, m.UpdateJingleConfig("/mystream", noZone), mount.ErrInvalidJingleLimits)
+	assert.Zero(t, get().JingleDays)
+}
+
+func TestJinglePeriod(t *testing.T) {
+	d := testDB(t)
+	m, err := mount.NewManager(d)
+	require.NoError(t, err)
+	_, err = m.Create(baseReq)
+	require.NoError(t, err)
+	every := 0
+	from := time.Date(2026, 12, 20, 11, 0, 0, 0, time.UTC)
+	until := from.Add(4 * 24 * time.Hour)
+	period := func(from, until int64) mount.JingleConfigUpdate {
+		r := jingleRule(&every)
+		r.From, r.Until = from, until
+		return r
+	}
+	get := func() *mount.Mount {
+		again, err := mount.NewManager(d) // as saved
+		require.NoError(t, err)
+		mt, err := again.Get("/mystream")
+		require.NoError(t, err)
+		return mt
+	}
+
+	require.NoError(t, m.UpdateJingleConfig("/mystream", period(from.Unix(), until.Unix())))
+	mt := get()
+	assert.True(t, mt.JingleLimited())
+	assert.Equal(t, "vinhetas", mt.JingleOffPlaylistID)
+	assert.False(t, mt.JingleOn(from.Add(-time.Second)))
+	assert.True(t, mt.JingleOn(from))
+	assert.True(t, mt.JingleOn(until.Add(-time.Second)))
+	assert.False(t, mt.JingleOn(until))
+
+	// Either side can be open.
+	require.NoError(t, m.UpdateJingleConfig("/mystream", period(from.Unix(), 0)))
+	mt = get()
+	assert.False(t, mt.JingleOn(from.Add(-time.Second)))
+	assert.True(t, mt.JingleOn(until))
+	require.NoError(t, m.UpdateJingleConfig("/mystream", period(0, until.Unix())))
+	mt = get()
+	assert.True(t, mt.JingleOn(from.Add(-time.Second)))
+	assert.False(t, mt.JingleOn(until))
+
+	// Days and period together. 2026-12-21 is a Monday.
+	monday := 1 << time.Monday
+	both := period(from.Unix(), until.Unix())
+	both.Days = &monday
+	require.NoError(t, m.UpdateJingleConfig("/mystream", both))
+	mt = get()
+	assert.False(t, mt.JingleOn(from))
+	assert.True(t, mt.JingleOn(from.Add(24*time.Hour)))
+	assert.False(t, mt.JingleOn(from.Add(8*24*time.Hour)), "a Monday after the end")
+
+	// Refused without changing anything.
+	assert.ErrorIs(t, m.UpdateJingleConfig("/mystream", period(until.Unix(), from.Unix())), mount.ErrInvalidJingleLimits)
+	assert.Equal(t, monday, get().JingleDays)
+
+	// Cleared with the rest.
+	require.NoError(t, m.UpdateJingleConfig("/mystream", period(0, 0)))
+	assert.False(t, get().JingleLimited())
+	assert.Empty(t, get().JingleOffPlaylistID)
 }

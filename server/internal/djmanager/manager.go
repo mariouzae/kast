@@ -382,27 +382,58 @@ func (m *Manager) currentJingles(mountName string) autodj.JingleConfig {
 	return m.ResolveJingles(mountName, byPath)
 }
 
-// ResolveJingles returns the jingle insertion config for a mount, looking up
-// its configured jingle playlist and matching track paths against byPath.
-// Returns a disabled config (Enabled() == false) when:
-//   - the mount has no jingle_playlist_id set
-//   - both interval values are zero
-//   - the jingle playlist is missing or empty in the library
+// JingleSchedule is a mount's jingle rule over time: On applies on the days and
+// in the period chosen for it, Off the rest of the time.
+type JingleSchedule struct {
+	On, Off autodj.JingleConfig
+	isOn    func(time.Time) bool // nil = always On
+}
+
+// At returns the rule that applies at the given time.
+func (s JingleSchedule) At(at time.Time) autodj.JingleConfig {
+	if s.isOn == nil || s.isOn(at) {
+		return s.On
+	}
+	return s.Off
+}
+
+// ResolveJingles returns the jingle insertion config that applies to a mount
+// now. See JingleSchedule.
 func (m *Manager) ResolveJingles(mountName string, byPath map[string]*library.Track) autodj.JingleConfig {
+	return m.JingleSchedule(mountName, byPath).At(time.Now())
+}
+
+// JingleSchedule looks up a mount's jingle rules, matching the track paths of
+// their playlists against byPath. A rule is disabled (Enabled() == false) when:
+//   - the mount has no playlist for it
+//   - both interval values are zero
+//   - its playlist is missing or empty in the library
+func (m *Manager) JingleSchedule(mountName string, byPath map[string]*library.Track) JingleSchedule {
 	if m.mounts == nil || m.playlists == nil {
-		return autodj.JingleConfig{}
+		return JingleSchedule{}
 	}
 	mt, err := m.mounts.Get(mountName)
-	if err != nil || mt.JinglePlaylistID == "" {
+	if err != nil {
+		return JingleSchedule{}
+	}
+	s := JingleSchedule{
+		On: m.resolveJingleRule(mountName, mt.JinglePlaylistID, mt.JingleEveryTracks, mt.JingleEveryMinutes, byPath),
+	}
+	if mt.JingleLimited() {
+		s.Off = m.resolveJingleRule(mountName, mt.JingleOffPlaylistID, mt.JingleOffEveryTracks, mt.JingleOffEveryMinutes, byPath)
+		s.isOn = mt.JingleOn
+	}
+	return s
+}
+
+func (m *Manager) resolveJingleRule(mountName, playlistID string, everyTracks, everyMinutes int, byPath map[string]*library.Track) autodj.JingleConfig {
+	if playlistID == "" || (everyTracks <= 0 && everyMinutes <= 0) {
 		return autodj.JingleConfig{}
 	}
-	if mt.JingleEveryTracks <= 0 && mt.JingleEveryMinutes <= 0 {
-		return autodj.JingleConfig{}
-	}
-	jp, err := m.playlists.Get(mt.JinglePlaylistID)
+	jp, err := m.playlists.Get(playlistID)
 	if err != nil {
 		slog.Warn("djmanager: jingle playlist not found",
-			"mount", mountName, "playlist_id", mt.JinglePlaylistID)
+			"mount", mountName, "playlist_id", playlistID)
 		return autodj.JingleConfig{}
 	}
 	jingles := make([]*library.Track, 0, len(jp.TrackPaths))
@@ -418,7 +449,7 @@ func (m *Manager) ResolveJingles(mountName string, byPath map[string]*library.Tr
 	}
 	return autodj.JingleConfig{
 		Tracks:       jingles,
-		EveryTracks:  mt.JingleEveryTracks,
-		EveryMinutes: mt.JingleEveryMinutes,
+		EveryTracks:  everyTracks,
+		EveryMinutes: everyMinutes,
 	}
 }

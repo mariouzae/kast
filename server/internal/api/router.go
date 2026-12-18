@@ -3,6 +3,7 @@ package api
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -381,7 +382,9 @@ func NewApp(
 		if err := c.BodyParser(&cfg); err != nil {
 			return respond.Error(c, fiber.StatusBadRequest, "invalid JSON")
 		}
-		if err := mounts.UpdateJingleConfig(mountName, cfg); err != nil {
+		if err := mounts.UpdateJingleConfig(mountName, cfg); errors.Is(err, mount.ErrInvalidJingleLimits) {
+			return respond.Error(c, fiber.StatusBadRequest, err.Error())
+		} else if err != nil {
 			return respond.Error(c, fiber.StatusNotFound, "mount not found")
 		}
 		return respond.OK(c, fiber.Map{"status": "ok"})

@@ -192,3 +192,33 @@ func TestPlan_LimitCountsJingles(t *testing.T) {
 	got := planWithJingles(pl, nil, []*library.Track{pl[0], pool[0]}, pool, 1, 0, 3)
 	assertStrings(t, got, "J:j", "b", "J:j")
 }
+
+// A plan made before midnight follows the rule of each day.
+func TestPlan_JingleRuleChangesAtMidnight(t *testing.T) {
+	songs := dur(10, tr("a", "b", "c", "d", "e", "f", "g", "h")...)
+	pool := dur(0, tr("v", "spot")...)
+	both := autodj.JingleConfig{Tracks: pool, EveryTracks: 2}
+	none := autodj.JingleConfig{}
+	midnight := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	run := func(before, after autodj.JingleConfig) []string {
+		t0 := midnight.Add(-45 * time.Minute) // "a" starts; b, c, d, e start before midnight
+		history := songs[:1]
+		rule := func(at time.Time) autodj.JingleConfig {
+			if at.Before(midnight) {
+				return before
+			}
+			return after
+		}
+		cad := newJingleCadence(rule(t0), history, history[0], t0)
+		cad.rule = rule
+		var out []string
+		for _, p := range plan(songs, nil, history, "a", oneCycle, cad, t0.Add(10*time.Minute), func(n int, _ int64) bool { return n >= 9 }) {
+			out = append(out, p.track.ID)
+		}
+		return out
+	}
+	assertStrings(t, run(both, none), "b", "v", "c", "d", "spot", "e", "f", "g", "h")
+	assertStrings(t, run(none, both), "b", "c", "d", "e", "v", "f", "g", "spot", "h")
+	// The other day keeps only the vinheta, at its own frequency.
+	assertStrings(t, run(both, autodj.JingleConfig{Tracks: pool[:1], EveryTracks: 3}), "b", "v", "c", "d", "spot", "e", "f", "g", "v")
+}

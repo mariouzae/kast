@@ -56,6 +56,40 @@ type Mount struct {
 	JinglePlaylistID   string `json:"jingle_playlist_id"`
 	JingleEveryTracks  int    `json:"jingle_every_tracks"`
 	JingleEveryMinutes int    `json:"jingle_every_minutes"`
+
+	// JingleDays limits the rule above to some weekdays (bit 0 = Sunday … bit 6
+	// = Saturday, as in schedules); 0 = every day. Days start at midnight in
+	// JingleTimezone ("" = UTC). JingleFrom and JingleUntil limit it to a period
+	// (Unix seconds, end not included); 0 = no limit on that side. Outside of
+	// these limits the "off" rule applies instead.
+	JingleDays            int    `json:"jingle_days"`
+	JingleTimezone        string `json:"jingle_timezone"`
+	JingleFrom            int64  `json:"jingle_from"`
+	JingleUntil           int64  `json:"jingle_until"`
+	JingleOffPlaylistID   string `json:"jingle_off_playlist_id"`
+	JingleOffEveryTracks  int    `json:"jingle_off_every_tracks"`
+	JingleOffEveryMinutes int    `json:"jingle_off_every_minutes"`
+}
+
+// JingleOn reports whether the main jingle rule applies at the given time,
+// as opposed to the "off" one.
+func (mt *Mount) JingleOn(at time.Time) bool {
+	if now := at.Unix(); (mt.JingleFrom != 0 && now < mt.JingleFrom) || (mt.JingleUntil != 0 && now >= mt.JingleUntil) {
+		return false
+	}
+	if mt.JingleDays == 0 {
+		return true
+	}
+	loc, err := time.LoadLocation(mt.JingleTimezone) // "" = UTC
+	if err != nil {
+		loc = time.UTC
+	}
+	return mt.JingleDays&(1<<at.In(loc).Weekday()) != 0
+}
+
+// JingleLimited reports whether there are times when the "off" rule applies.
+func (mt *Mount) JingleLimited() bool {
+	return mt.JingleDays != 0 || mt.JingleFrom != 0 || mt.JingleUntil != 0
 }
 
 // MetadataUpdate is the DTO for updating a mount's editable metadata fields.
@@ -89,7 +123,21 @@ type JingleConfigUpdate struct {
 	PlaylistID   string `json:"jingle_playlist_id"`
 	EveryTracks  int    `json:"jingle_every_tracks"`
 	EveryMinutes int    `json:"jingle_every_minutes"`
+
+	// Days is optional. nil (a client that doesn't know about limits) keeps the
+	// stored days and period while the playlist stays the same, and clears them
+	// otherwise; the fields below are then ignored. 0 = every day.
+	Days            *int   `json:"jingle_days"`
+	Timezone        string `json:"jingle_timezone"`
+	From            int64  `json:"jingle_from"`
+	Until           int64  `json:"jingle_until"`
+	OffPlaylistID   string `json:"jingle_off_playlist_id"`
+	OffEveryTracks  int    `json:"jingle_off_every_tracks"`
+	OffEveryMinutes int    `json:"jingle_off_every_minutes"`
 }
+
+// allDays is every weekday bit set.
+const allDays = 1<<7 - 1
 
 var validName = regexp.MustCompile(`^/[a-z0-9_\-]{1,64}$`)
 var validBitrate = regexp.MustCompile(`^\d{1,4}k$`)
@@ -110,6 +158,10 @@ func ValidBitrate(b string) bool {
 
 // ErrNotFound is returned when a mount does not exist.
 var ErrNotFound = errors.New("mount not found")
+
+// ErrInvalidJingleLimits is returned for weekdays or a timezone that don't
+// exist, and for a period that ends before it starts.
+var ErrInvalidJingleLimits = errors.New("jingle_days must be 0-127, jingle_timezone a valid IANA timezone and jingle_until after jingle_from")
 
 // ErrAlreadyExists is returned when a duplicate mount name is used.
 var ErrAlreadyExists = errors.New("mount already exists")
@@ -378,11 +430,27 @@ func (m *Manager) UpdateJingleConfig(name string, cfg JingleConfigUpdate) error 
 	if !ok {
 		return ErrNotFound
 	}
-	if cfg.EveryTracks < 0 {
-		cfg.EveryTracks = 0
-	}
-	if cfg.EveryMinutes < 0 {
-		cfg.EveryMinutes = 0
+	cfg.EveryTracks = max(cfg.EveryTracks, 0)
+	cfg.EveryMinutes = max(cfg.EveryMinutes, 0)
+	if cfg.Days != nil {
+		days := *cfg.Days
+		if _, err := time.LoadLocation(cfg.Timezone); err != nil || days < 0 || days > allDays ||
+			cfg.From < 0 || cfg.Until < 0 || (cfg.Until != 0 && cfg.Until <= cfg.From) {
+			return ErrInvalidJingleLimits
+		}
+		if days == allDays {
+			days = 0
+		}
+		clearJingleLimits(mt)
+		mt.JingleDays, mt.JingleFrom, mt.JingleUntil = days, cfg.From, cfg.Until
+		if mt.JingleLimited() {
+			mt.JingleTimezone = cfg.Timezone
+			mt.JingleOffPlaylistID = cfg.OffPlaylistID
+			mt.JingleOffEveryTracks = max(cfg.OffEveryTracks, 0)
+			mt.JingleOffEveryMinutes = max(cfg.OffEveryMinutes, 0)
+		}
+	} else if cfg.PlaylistID != mt.JinglePlaylistID {
+		clearJingleLimits(mt)
 	}
 	mt.JinglePlaylistID = cfg.PlaylistID
 	mt.JingleEveryTracks = cfg.EveryTracks
@@ -392,14 +460,28 @@ func (m *Manager) UpdateJingleConfig(name string, cfg JingleConfigUpdate) error 
 		UPDATE mounts SET
 			jingle_playlist_id   = ?,
 			jingle_every_tracks  = ?,
-			jingle_every_minutes = ?
+			jingle_every_minutes = ?,
+			jingle_days              = ?,
+			jingle_timezone          = ?,
+			jingle_from              = ?,
+			jingle_until             = ?,
+			jingle_off_playlist_id   = ?,
+			jingle_off_every_tracks  = ?,
+			jingle_off_every_minutes = ?
 		WHERE name = ?`,
-		cfg.PlaylistID, cfg.EveryTracks, cfg.EveryMinutes, name,
+		cfg.PlaylistID, cfg.EveryTracks, cfg.EveryMinutes,
+		mt.JingleDays, mt.JingleTimezone, mt.JingleFrom, mt.JingleUntil,
+		mt.JingleOffPlaylistID, mt.JingleOffEveryTracks, mt.JingleOffEveryMinutes, name,
 	)
 	if err != nil {
 		slog.Error("mount: db update jingle config", "err", err)
 	}
 	return nil
+}
+
+func clearJingleLimits(mt *Mount) {
+	mt.JingleDays, mt.JingleTimezone, mt.JingleFrom, mt.JingleUntil = 0, "", 0, 0
+	mt.JingleOffPlaylistID, mt.JingleOffEveryTracks, mt.JingleOffEveryMinutes = "", 0, 0
 }
 
 // VerifySourcePassword returns true if password matches the mount's source password.
@@ -445,6 +527,8 @@ func (m *Manager) load() error {
 		       player_theme, player_layout,
 		       player_ambient, player_show_about, player_show_history, player_show_playlist,
 		       jingle_playlist_id, jingle_every_tracks, jingle_every_minutes,
+		       jingle_days, jingle_timezone, jingle_from, jingle_until,
+		       jingle_off_playlist_id, jingle_off_every_tracks, jingle_off_every_minutes,
 		       radio_name
 		FROM mounts`)
 	if err != nil {
@@ -465,6 +549,8 @@ func (m *Manager) load() error {
 			&mt.PlayerTheme, &mt.PlayerLayout,
 			&ambient, &showAbout, &showHistory, &showPlaylist,
 			&mt.JinglePlaylistID, &mt.JingleEveryTracks, &mt.JingleEveryMinutes,
+			&mt.JingleDays, &mt.JingleTimezone, &mt.JingleFrom, &mt.JingleUntil,
+			&mt.JingleOffPlaylistID, &mt.JingleOffEveryTracks, &mt.JingleOffEveryMinutes,
 			&mt.RadioName,
 		); err != nil {
 			return fmt.Errorf("mount: load scan: %w", err)

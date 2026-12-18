@@ -2,6 +2,7 @@ package handler
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -129,8 +130,10 @@ func (h *Sync) Get(c *fiber.Ctx) error {
 	}
 
 	tracks, nowPlayingID, queue := h.DJManager.Tracks(mountName)
-	jcfg := h.jingleConfig(mountName)
-	isJingle := jingleSet(jcfg)
+	jingles := h.jingleSchedule(mountName)
+	jcfg := jingles.At(now)
+	// Both rules: right after a change the jingle on air may belong to the other one.
+	isJingle := jingleSet(jingles.On, jingles.Off)
 	if jcfg.Enabled() {
 		resp.Jingles = &syncJingles{
 			EveryTracks:  jcfg.EveryTracks,
@@ -165,8 +168,10 @@ func (h *Sync) Get(c *fiber.Ctx) error {
 
 	history := h.DJManager.RecentTracks(mountName)
 	var cadence *jingleCadence
-	if jcfg.Enabled() {
+	if jingles.On.Enabled() || jingles.Off.Enabled() {
 		cadence = newJingleCadence(jcfg, history, np, since)
+		// The rule may change during a day-long plan.
+		cadence.rule = jingles.At
 	}
 	// The next pick happens when the current track ends.
 	nextAt := now
@@ -196,24 +201,26 @@ func (h *Sync) Get(c *fiber.Ctx) error {
 	return respond.OK(c, resp)
 }
 
-// jingleConfig is the mount's jingle rule resolved against the library, the
-// same way the AutoDJ resolves it when a session starts.
-func (h *Sync) jingleConfig(mountName string) autodj.JingleConfig {
+// jingleSchedule is the mount's jingle rules resolved against the library, the
+// same way the AutoDJ resolves them before each track.
+func (h *Sync) jingleSchedule(mountName string) djmanager.JingleSchedule {
 	if h.Scanner == nil {
-		return autodj.JingleConfig{}
+		return djmanager.JingleSchedule{}
 	}
 	all := h.Scanner.Tracks()
 	byPath := make(map[string]*library.Track, len(all))
 	for _, t := range all {
 		byPath[t.Path] = t
 	}
-	return h.DJManager.ResolveJingles(mountName, byPath)
+	return h.DJManager.JingleSchedule(mountName, byPath)
 }
 
-func jingleSet(cfg autodj.JingleConfig) map[string]bool {
-	set := make(map[string]bool, len(cfg.Tracks))
-	for _, t := range cfg.Tracks {
-		set[t.ID] = true
+func jingleSet(cfgs ...autodj.JingleConfig) map[string]bool {
+	set := make(map[string]bool)
+	for _, cfg := range cfgs {
+		for _, t := range cfg.Tracks {
+			set[t.ID] = true
+		}
 	}
 	return set
 }
@@ -250,6 +257,37 @@ type jingleCadence struct {
 	sinceJingle  int       // tracks started since the last jingle
 	lastJingleAt time.Time // when the last jingle started
 	next         int       // index into pool of the next jingle
+	last         string    // ID of the last jingle planned or played
+
+	// rule, when set, gives the rule that applies at a time (some days or
+	// periods have another one); nil = the same rule throughout.
+	rule func(at time.Time) autodj.JingleConfig
+}
+
+// follow switches to the rule that applies at time at, mirroring
+// autodj.Player.refreshJingles: the counters carry over, and the rotation
+// continues after the last jingle when the new pool has it.
+func (c *jingleCadence) follow(at time.Time) {
+	if c.rule == nil {
+		return
+	}
+	cfg := c.rule(at)
+	c.everyTracks, c.everyMinutes = cfg.EveryTracks, cfg.EveryMinutes
+	same := func(a, b *library.Track) bool { return a.ID == b.ID }
+	if slices.EqualFunc(c.pool, cfg.Tracks, same) {
+		return
+	}
+	next := 0
+	if n := len(cfg.Tracks); n > 0 && len(c.pool) > 0 {
+		next = c.next % n
+	}
+	for i, t := range cfg.Tracks {
+		if t.ID == c.last {
+			next = (i + 1) % len(cfg.Tracks)
+			break
+		}
+	}
+	c.pool, c.next = cfg.Tracks, next
 }
 
 // newJingleCadence rebuilds the cadence state. history is newest first and
@@ -285,6 +323,7 @@ func newJingleCadence(cfg autodj.JingleConfig, history []*library.Track, np *lib
 			c.sinceJingle = i
 			c.lastJingleAt = start
 			c.next = (j + 1) % len(cfg.Tracks)
+			c.last = t.ID
 			return c
 		}
 	}
@@ -295,6 +334,10 @@ func newJingleCadence(cfg autodj.JingleConfig, history []*library.Track, np *lib
 
 // due mirrors autodj.Player.shouldInsertJingleLocked at time at.
 func (c *jingleCadence) due(at time.Time) bool {
+	c.follow(at)
+	if len(c.pool) == 0 {
+		return false
+	}
 	if c.everyTracks > 0 && c.sinceJingle >= c.everyTracks {
 		return true
 	}
@@ -307,6 +350,7 @@ func (c *jingleCadence) pick(at time.Time) *library.Track {
 	c.next = (c.next + 1) % len(c.pool)
 	c.sinceJingle = 0
 	c.lastJingleAt = at
+	c.last = t.ID
 	return t
 }
 

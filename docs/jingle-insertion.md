@@ -33,6 +33,19 @@ Content-Type: application/json
 
 To disable insertion set both counts to 0 or clear `jingle_playlist_id`.
 
+## Weekdays and Period
+
+`PUT /api/mounts/:name/jingles` can limit the rule to some weekdays and to a period, with another rule for the rest of the time:
+
+| Field | Meaning |
+|-------|---------|
+| `jingle_days` | Bitmask: 1 = Sunday, 2 = Monday, 4 = Tuesday … 64 = Saturday. 0 = every day |
+| `jingle_timezone` | IANA timezone whose midnight starts a day (empty = UTC); independent of `server.timezone` |
+| `jingle_from`, `jingle_until` | Start and end of the period, in Unix seconds (end not included). 0 = no limit on that side |
+| `jingle_off_playlist_id`, `jingle_off_every_tracks`, `jingle_off_every_minutes` | The rule outside of those days or that period. No playlist = no jingles |
+
+Leaving out `jingle_days` keeps the stored days and period while the playlist stays the same, and clears them when it changes. The rule switches at the first track picked after the change, and `/sync` predicts it.
+
 ## Jingle Playlist
 
 Any existing playlist can serve as the jingle pool. Only tracks present in the media library are eligible — missing paths are silently skipped. If the pool is empty after resolution, insertion is disabled for that session.
