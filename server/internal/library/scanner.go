@@ -182,6 +182,14 @@ func (s *Scanner) DeleteTrack(id string) (*Track, error) {
 // ErrFolderNotFound is returned when a relative folder does not exist.
 var ErrFolderNotFound = errors.New("folder not found")
 
+// ResolveFolder maps a RelFolder value (see Track.RelFolder) to the absolute
+// directory it names. It returns ErrFolderNotFound for the library root (""),
+// a missing folder, or a path that would escape a scan dir.
+func (s *Scanner) ResolveFolder(rel string) (string, error) {
+	abs, _, err := s.resolveRelFolder(rel)
+	return abs, err
+}
+
 // resolveRelFolder maps a RelFolder value (see Track.RelFolder) to an absolute
 // directory inside one of the scan dirs. The library root itself ("") and any
 // path that would escape a scan dir are rejected.

@@ -61,6 +61,8 @@ import {
   Folder,
   Home,
   RotateCcw,
+  Play,
+  Square,
 } from "lucide-react"
 
 function YtIcon({ className }: { className?: string }) {
@@ -72,6 +74,7 @@ function YtIcon({ className }: { className?: string }) {
 }
 import { toast } from "sonner"
 import { useI18n } from "@/lib/i18n"
+import { useTrackPreview } from "@/lib/use-track-preview"
 import {
   api,
   type APITrack,
@@ -192,10 +195,13 @@ async function collectEntry(entry: FileSystemEntry, out: APIUploadItem[]): Promi
 
 function FileUploadModal({
   open,
+  folder,
   onClose,
   onDone,
 }: {
   open:    boolean
+  /** Library folder (rel_folder) to upload into; "" = library root. */
+  folder:  string
   onClose: () => void
   onDone:  () => void
 }) {
@@ -272,7 +278,7 @@ function FileUploadModal({
       for (const batch of batches) {
         const batchBytes = batch.reduce((s, it) => s + it.file.size, 0)
         const result = await api.library.upload(batch, (pct) =>
-          setProgress(Math.round(((doneBytes + (batchBytes * pct) / 100) / totalBytes) * 100)))
+          setProgress(Math.round(((doneBytes + (batchBytes * pct) / 100) / totalBytes) * 100)), folder)
         all.push(...result.uploaded)
         doneBytes += batchBytes
       }
@@ -312,6 +318,11 @@ function FileUploadModal({
           <DialogDescription>
             {t("Supported: MP3, FLAC, OGG, WAV, AAC, M4A, Opus. Folders keep their structure in the library.")}
           </DialogDescription>
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-k-500" />
+            <span className="shrink-0">{t("Uploading to:")}</span>
+            <span className="truncate font-medium text-foreground" title={folder || undefined}>{folder || t("Library root")}</span>
+          </p>
         </DialogHeader>
 
         {!results ? (
@@ -832,6 +843,7 @@ function ActiveJobs({ onAllDone }: { onAllDone: () => void }) {
 const PAGE_SIZE = 50
 
 export default function LibraryPage() {
+  const preview = useTrackPreview()
   const [tracks, setTracks]           = React.useState<Track[]>([])
   const [loading, setLoading]         = React.useState(true)
   const [scanning, setScanning]       = React.useState(false)
@@ -1279,7 +1291,29 @@ export default function LibraryPage() {
                           onCheckedChange={() => toggleSelect("t:" + track.id)}
                         />
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{n}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {(() => {
+                          const active = preview.activeId === track.id
+                          return (
+                            <div className="relative flex h-6 w-6 items-center justify-center">
+                              <span className={active ? "hidden" : "group-hover:hidden"}>{n}</span>
+                              <button
+                                type="button"
+                                onClick={() => preview.toggle(track.id)}
+                                className={(active ? "flex text-k-500" : "hidden group-hover:flex text-ink-100") + " absolute inset-0 items-center justify-center hover:text-k-400"}
+                                title={active ? t("Stop preview") : t("Play preview")}
+                                aria-label={active ? t("Stop preview") : t("Play preview")}
+                              >
+                                {active && preview.loading
+                                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  : active
+                                    ? <Square className="h-3 w-3 fill-current" />
+                                    : <Play className="h-3.5 w-3.5 fill-current" />}
+                              </button>
+                            </div>
+                          )
+                        })()}
+                      </TableCell>
                       <TableCell className="font-medium max-w-[180px]">
                         <div className="truncate">{track.title}</div>
                         {filtering && hasFolders && track.relFolder !== currentFolder && (
@@ -1355,6 +1389,7 @@ export default function LibraryPage() {
 
       <FileUploadModal
         open={uploadOpen}
+        folder={currentFolder}
         onClose={() => setUploadOpen(false)}
         onDone={() => setTimeout(loadTracks, 1500)}
       />

@@ -107,6 +107,41 @@ func TestUploadKeepsFolderStructure(t *testing.T) {
 	require.True(t, os.IsNotExist(err), "file escaped the upload dir")
 }
 
+func TestUploadIntoFolder(t *testing.T) {
+	h, dir := newTestLibrary(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "Rock", "80s"), 0o750))
+
+	post := func(folder, path string) int {
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		require.NoError(t, w.WriteField("folder", folder))
+		fw, err := w.CreateFormFile("files", filepath.Base(path))
+		require.NoError(t, err)
+		_, _ = fw.Write([]byte("x"))
+		require.NoError(t, w.WriteField("paths", path))
+		require.NoError(t, w.Close())
+		app := fiber.New()
+		app.Post("/upload", h.Upload)
+		req := httptest.NewRequest("POST", "/upload", &buf)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		resp, err := app.Test(req, -1)
+		require.NoError(t, err)
+		return resp.StatusCode
+	}
+
+	require.Equal(t, 200, post("Rock/80s", "song.mp3"))
+	_, err := os.Stat(filepath.Join(dir, "Rock", "80s", "song.mp3"))
+	require.NoError(t, err)
+
+	require.Equal(t, 200, post("Rock", "Album/a.mp3"))
+	_, err = os.Stat(filepath.Join(dir, "Rock", "Album", "a.mp3"))
+	require.NoError(t, err)
+
+	for _, bad := range []string{"Missing", "../x", "Rock/../..", "/etc"} {
+		require.Equal(t, 400, post(bad, "b.mp3"), bad)
+	}
+}
+
 func TestUploadWithoutPathsStaysFlat(t *testing.T) {
 	h, dir := newTestLibrary(t)
 

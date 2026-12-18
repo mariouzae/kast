@@ -11,13 +11,14 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import {
-  Plus, ListMusic, Trash2, Search, Check, Play, GripVertical,
+  Plus, ListMusic, Trash2, Search, Check, Play, Square, GripVertical,
   Loader2, CheckCircle2, XCircle,
   ChevronRight, ChevronDown, Folder, FolderOpen, Minus, Music,
 } from "lucide-react"
 import { toast } from "sonner"
 import { useI18n } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
+import { useTrackPreview } from "@/lib/use-track-preview"
 import {
   api, type APIPlaylist, type APIMount, type APITrack, type APIAutoDJSession,
   type APIImportItem, type APIImportJob,
@@ -28,7 +29,7 @@ import {
 type PlayMode = "sequential" | "shuffle"
 
 type Track = {
-  path: string; title: string; artist: string; album: string
+  id: string; path: string; title: string; artist: string; album: string
   genre: string; duration: string; durationSec: number; folder: string
   relFolder: string // folder relative to the library root, "" = top level
 }
@@ -57,6 +58,7 @@ function totalDurationLabel(paths: string[], byPath: Map<string, Track>): string
 
 function adaptApiTrack(t: APITrack): Track {
   return {
+    id: t.id,
     path: t.path,
     title: t.title || t.path.split("/").pop()?.replace(/\.[^.]+$/, "") || t.path,
     artist: t.artist || "Unknown",
@@ -447,9 +449,11 @@ function AddTracksDialog({ open, onOpenChange, library, existingPaths, onAdd }: 
 
 function TrackRow({ track, index, onRemove, selected, onToggleSelect,
   isDragging, isDragOver, onDragStart, onDragEnd, onDragOver, onDrop,
+  previewActive, previewLoading, onTogglePreview,
 }: {
   track: Track; index: number
   onRemove: () => void
+  previewActive: boolean; previewLoading: boolean; onTogglePreview: () => void
   selected: boolean; onToggleSelect: (shiftKey: boolean) => void
   isDragging: boolean; isDragOver: boolean
   onDragStart: () => void; onDragEnd: () => void
@@ -495,8 +499,27 @@ function TrackRow({ track, index, onRemove, selected, onToggleSelect,
 
       {/* Index */}
       <div className="flex justify-center">
-        {hovered
-          ? <Play className="h-3 w-3 fill-current text-ink-400" />
+        {hovered || previewActive
+          ? (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onTogglePreview() }}
+              onMouseDown={(e) => e.stopPropagation()}
+              draggable={false}
+              className={cn(
+                "flex h-5 w-5 items-center justify-center cursor-pointer transition-colors",
+                previewActive ? "text-k-500 hover:text-k-400" : "text-ink-300 hover:text-ink-100",
+              )}
+              title={previewActive ? t("Stop preview") : t("Play preview")}
+              aria-label={previewActive ? t("Stop preview") : t("Play preview")}
+            >
+              {previewActive && previewLoading
+                ? <Loader2 className="h-3 w-3 animate-spin" />
+                : previewActive
+                  ? <Square className="h-2.5 w-2.5 fill-current" />
+                  : <Play className="h-3 w-3 fill-current" />}
+            </button>
+          )
           : <span className="font-mono text-[11px] text-ink-600">{index + 1}</span>
         }
       </div>
@@ -535,6 +558,7 @@ function PlaylistDetail({ playlist, library, onChange, onDelete }: {
   const [dragOverIndex, setDragOverIndex] = React.useState<number | null>(null)
   const [selection, setSelection]     = React.useState<Set<string>>(new Set())
   const lastToggled                   = React.useRef<number | null>(null) // index in visibleTracks, for shift-click
+  const preview                       = useTrackPreview()
   // Latest playlist for the Undo action (which may fire after other edits).
   const playlistRef = React.useRef(playlist)
   const { t, tn } = useI18n()
@@ -739,6 +763,9 @@ function PlaylistDetail({ playlist, library, onChange, onDelete }: {
                     onDragEnd={() => { setDragIndex(null); setDragOverIndex(null) }}
                     onDragOver={() => setDragOverIndex(realIndex)}
                     onDrop={() => handleDrop(realIndex)}
+                    previewActive={preview.activeId === track.id}
+                    previewLoading={preview.loading}
+                    onTogglePreview={() => preview.toggle(track.id)}
                   />
                 )
               })}

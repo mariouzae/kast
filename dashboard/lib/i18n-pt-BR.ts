@@ -672,4 +672,9 @@ export const ptBR: Record<string, string> = {
   "enabled, email and password are required": "habilitado, e-mail e senha são obrigatórios",
   "App user *": "Usuário do aplicativo *",
   "Linking the app user failed, so the mount was not created: {error}": "A vinculação do usuário do aplicativo falhou, então o ponto de montagem não foi criado: {error}",
+  "Could not play this track": "Não foi possível reproduzir esta faixa",
+  "Play preview": "Ouvir prévia",
+  "Stop preview": "Parar prévia",
+  "Uploading to:": "Enviando para:",
+  "Library root": "Raiz da biblioteca",
 }

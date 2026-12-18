@@ -89,6 +89,8 @@ const maxUploadDepth = 16
 // An optional "paths" field, repeated once per file in the same order, gives
 // each file's path relative to the upload dir (e.g. "Album/01 Track.mp3");
 // folders are created as needed so an uploaded folder keeps its structure.
+// An optional "folder" field (a track's rel_folder value, e.g. "Rock/80s")
+// names an existing library folder to upload into instead of the upload dir.
 func (h *Library) Upload(c *fiber.Ctx) error {
 	form, err := c.MultipartForm()
 	if err != nil {
@@ -98,6 +100,13 @@ func (h *Library) Upload(c *fiber.Ctx) error {
 	uploadDir := h.UploadDir
 	if uploadDir == "" {
 		uploadDir = "./data/music"
+	}
+	if v := form.Value["folder"]; len(v) > 0 && v[0] != "" {
+		dir, err := h.Scanner.ResolveFolder(v[0])
+		if err != nil {
+			return respond.Error(c, fiber.StatusBadRequest, "folder not found")
+		}
+		uploadDir = dir
 	}
 	if err := os.MkdirAll(uploadDir, 0o750); err != nil {
 		return respond.Error(c, fiber.StatusInternalServerError, "failed to create upload directory")

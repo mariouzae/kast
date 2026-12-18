@@ -552,6 +552,9 @@ export const api = {
     list: (params?: { q?: string; genre?: string }) =>
       apiFetch<APITrack[]>("/api/library" + buildQS(params)),
 
+    /** URL of GET /api/library/:id/download — the track's audio file (supports Range, cookie auth). */
+    fileUrl: (id: string) => `/api/library/${encodeURIComponent(id)}/download`,
+
     /** PATCH /api/library/:id — update metadata overrides */
     update: (id: string, body: { title: string; artist: string; album: string; genre: string }) =>
       apiFetch<APITrack>(`/api/library/${id}`, {
@@ -588,11 +591,14 @@ export const api = {
      * Uploads audio files via XHR so progress can be tracked.
      * Each item's `path` (e.g. "Album/01 Track.mp3") is recreated under the
      * library folder; a bare file name uploads to the library root.
+     * `folder` (a track's rel_folder, "" = library root) uploads into that
+     * existing folder instead.
      * onProgress is called with 0–100 as bytes are sent.
      */
-    upload: (items: APIUploadItem[], onProgress?: (pct: number) => void): Promise<APIUploadResult> => {
+    upload: (items: APIUploadItem[], onProgress?: (pct: number) => void, folder = ""): Promise<APIUploadResult> => {
       return new Promise((resolve, reject) => {
         const fd = new FormData()
+        if (folder) fd.append("folder", folder)
         items.forEach(({ file, path }) => {
           fd.append("files", file)
           fd.append("paths", path)
