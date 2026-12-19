@@ -21,6 +21,7 @@ import (
 	"github.com/riza/kast/internal/api"
 	"github.com/riza/kast/internal/apikey"
 	"github.com/riza/kast/internal/authmanager"
+	"github.com/riza/kast/internal/chamada"
 	"github.com/riza/kast/internal/config"
 	"github.com/riza/kast/internal/db"
 	"github.com/riza/kast/internal/djmanager"
@@ -138,8 +139,16 @@ func run() error {
 		return fmt.Errorf("apikey manager: %w", err)
 	}
 
+	chamadas, err := chamada.NewManager(database, filepath.Join(dataDir, "chamadas"), cfg.Library.AudioExtensions)
+	if err != nil {
+		return fmt.Errorf("chamada manager: %w", err)
+	}
+	if cfg.Firebase.ProjectID == "" {
+		slog.Warn("firebase.project_id is not set — the app's Chamadas API (/app/*) is disabled")
+	}
+
 	// ── Fiber app ────────────────────────────────────────────────────────────
-	app := api.NewApp(cfg, *cfgPath, auth, mounts, scanner, segmenter, src, playlists, djm, ytm, webhooks, lsm, schedules, keys, logLevel)
+	app := api.NewApp(cfg, *cfgPath, auth, mounts, scanner, segmenter, src, playlists, djm, ytm, webhooks, lsm, schedules, keys, chamadas, logLevel)
 
 	// rootCtx scopes long-lived background tasks (scheduler runner) so they
 	// stop cleanly before djm.StopAll() runs.

@@ -48,6 +48,8 @@ services:
       - KAST_CORS_ORIGINS=${KAST_CORS_ORIGINS:-}
       - KAST_TRUST_PROXY=${KAST_TRUST_PROXY:-true}
       - KAST_PROXY_HEADER=${KAST_PROXY_HEADER:-X-Forwarded-For}
+      # Firebase project ID — lets the app fetch its Chamadas (/app/*). See .env.example.
+      - KAST_FIREBASE_PROJECT_ID=${KAST_FIREBASE_PROJECT_ID:-}
       - KAST_WEBRTC_NAT_IPS=${KAST_WEBRTC_NAT_IPS:-}
       - KAST_WEBRTC_UDP_PORT_MIN=${KAST_WEBRTC_UDP_PORT_MIN:-}
       - KAST_WEBRTC_UDP_PORT_MAX=${KAST_WEBRTC_UDP_PORT_MAX:-}

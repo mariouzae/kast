@@ -134,6 +134,27 @@ func migrate(db *sql.DB) error {
 			enabled       INTEGER NOT NULL DEFAULT 1,
 			created_at    TEXT NOT NULL
 		)`,
+		// Chamadas: audio announcements on a mount, each assigned to one or
+		// more mobile-app users (by Firebase e-mail). The audio file lives in
+		// data/chamadas/<file_stored>.
+		`CREATE TABLE IF NOT EXISTS chamadas (
+			id          TEXT PRIMARY KEY,
+			mount       TEXT NOT NULL,
+			name        TEXT NOT NULL,
+			enabled     INTEGER NOT NULL DEFAULT 1,
+			file_name   TEXT NOT NULL,
+			file_stored TEXT NOT NULL,
+			file_size   INTEGER NOT NULL DEFAULT 0,
+			created_at  TEXT NOT NULL,
+			updated_at  TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS chamadas_mount ON chamadas (mount)`,
+		`CREATE TABLE IF NOT EXISTS chamada_users (
+			chamada_id TEXT NOT NULL REFERENCES chamadas(id) ON DELETE CASCADE,
+			email      TEXT NOT NULL,
+			PRIMARY KEY (chamada_id, email)
+		)`,
+		`CREATE INDEX IF NOT EXISTS chamada_users_email ON chamada_users (email)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil {

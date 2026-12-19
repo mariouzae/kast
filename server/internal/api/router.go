@@ -23,8 +23,10 @@ import (
 	"github.com/riza/kast/internal/api/respond"
 	"github.com/riza/kast/internal/apikey"
 	"github.com/riza/kast/internal/authmanager"
+	"github.com/riza/kast/internal/chamada"
 	"github.com/riza/kast/internal/config"
 	"github.com/riza/kast/internal/djmanager"
+	"github.com/riza/kast/internal/firebaseauth"
 	"github.com/riza/kast/internal/hls"
 	"github.com/riza/kast/internal/library"
 	"github.com/riza/kast/internal/livesource"
@@ -65,6 +67,7 @@ func NewApp(
 	lsm *livesource.Manager,
 	schedules *schedule.Manager,
 	keys *apikey.Manager,
+	chamadas *chamada.Manager,
 	logLevel *slog.LevelVar,
 ) *fiber.App {
 	fiberCfg := fiber.Config{
@@ -255,6 +258,24 @@ func NewApp(
 		return nil
 	})
 
+	// ── Mobile app — Firebase ID token required ─────────────────────────────
+	// Outside /api so the admin IP allowlist and API-key auth don't apply:
+	// each app user authenticates as themselves with their Firebase login.
+	chh := &handler.Chamadas{
+		Manager:  chamadas,
+		Mounts:   mounts,
+		Verifier: firebaseauth.New(cfg.Firebase.ProjectID),
+	}
+	appAPI := app.Group("/app", limiter.New(limiter.Config{
+		Max:        apiRateLimit,
+		Expiration: time.Minute,
+		KeyGenerator: func(c *fiber.Ctx) string {
+			return c.IP()
+		},
+	}), chh.AppAuth)
+	appAPI.Get("/chamadas", chh.AppList)
+	appAPI.Get("/chamadas/:id/file", chh.AppFile)
+
 	// ── Global IP allowlist for /api/* (empty = allow all) ──────────────────
 	if len(cfg.Server.AdminAllowlist) > 0 {
 		app.Use("/api", middleware.IPAllowlist(cfg.Server.AdminAllowlist))
@@ -296,7 +317,7 @@ func NewApp(
 	api.Put("/users/:id", adminOnly, uh.Update)
 	api.Delete("/users/:id", adminOnly, uh.Delete)
 
-	mh := &handler.Mounts{Manager: mounts, DJManager: djm, Webhooks: webhooks}
+	mh := &handler.Mounts{Manager: mounts, DJManager: djm, Webhooks: webhooks, Chamadas: chamadas}
 	lh := &handler.Library{Scanner: scanner, Playlists: playlists, UploadDir: scanner.PrimaryUploadDir()}
 	plh := &handler.Playlists{Manager: playlists, Webhooks: webhooks}
 	djh := &handler.AutoDJ{DJManager: djm, Playlists: playlists, Scanner: scanner, Webhooks: webhooks}
@@ -389,6 +410,11 @@ func NewApp(
 		}
 		return respond.OK(c, fiber.Map{"status": "ok"})
 	})
+	api.Get("/mounts/:name/chamadas", chh.List)
+	api.Post("/mounts/:name/chamadas", adminOnly, chh.Create)
+	api.Put("/mounts/:name/chamadas/:id", adminOnly, chh.Update)
+	api.Delete("/mounts/:name/chamadas/:id", adminOnly, chh.Delete)
+	api.Get("/mounts/:name/chamadas/:id/file", chh.File)
 	api.Post("/mounts/:name/autodj", djh.Start)
 	api.Get("/mounts/:name/autodj", djh.Status)
 	api.Delete("/mounts/:name/autodj", djh.Stop)

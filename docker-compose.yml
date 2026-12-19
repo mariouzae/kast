@@ -49,6 +49,8 @@ services:
       # Behind the caddy service these default to trusting X-Forwarded-For.
       - KAST_TRUST_PROXY=${KAST_TRUST_PROXY:-true}
       - KAST_PROXY_HEADER=${KAST_PROXY_HEADER:-X-Forwarded-For}
+      # Firebase project ID — lets the app fetch its Chamadas (/app/*). See .env.example.
+      - KAST_FIREBASE_PROJECT_ID=${KAST_FIREBASE_PROJECT_ID:-}
       # WebRTC/WHEP configuration — required for remote WebRTC listeners.
       # Set KAST_WEBRTC_NAT_IPS to your server's public IP (comma-separated).
       # Set port range to match the UDP ports exposed above.

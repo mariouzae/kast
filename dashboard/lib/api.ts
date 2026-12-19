@@ -756,6 +756,28 @@ export const api = {
       apiFetch<void>(`/api/apikeys/${id}`, { method: "DELETE" }),
   },
 
+  /** Chamadas: audio announcements on a mount, assigned to app users by e-mail. */
+  chamadas: {
+    /** GET /api/mounts/{name}/chamadas */
+    list: (mount: string) => apiFetch<APIChamada[]>(`/api/mounts/${slug(mount)}/chamadas`),
+
+    /** POST /api/mounts/{name}/chamadas — the file is required. */
+    create: (mount: string, body: ChamadaFormBody, onProgress?: (pct: number) => void) =>
+      sendChamadaForm("POST", `/api/mounts/${slug(mount)}/chamadas`, body, onProgress),
+
+    /** PUT /api/mounts/{name}/chamadas/{id} — omit the file to keep the current one. */
+    update: (mount: string, id: string, body: ChamadaFormBody, onProgress?: (pct: number) => void) =>
+      sendChamadaForm("PUT", `/api/mounts/${slug(mount)}/chamadas/${encodeURIComponent(id)}`, body, onProgress),
+
+    /** DELETE /api/mounts/{name}/chamadas/{id} */
+    delete: (mount: string, id: string) =>
+      apiFetch<void>(`/api/mounts/${slug(mount)}/chamadas/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+    /** URL of the audio file, for an <audio> preview or a download link. */
+    fileUrl: (mount: string, id: string, download = false) =>
+      `/api/mounts/${slug(mount)}/chamadas/${encodeURIComponent(id)}/file${download ? "?download=1" : ""}`,
+  },
+
   /** Mobile-app users stored in Firebase (served by the dashboard's own /firebase-api routes). */
   appUsers: {
     list: () => firebaseFetch<AppUser[]>("/firebase-api/users"),
@@ -774,6 +796,55 @@ export const api = {
         method: "PATCH", body: JSON.stringify({ enabled, mountId }),
       }),
   },
+}
+
+export type APIChamada = {
+  id:         string
+  mount:      string
+  name:       string
+  enabled:    boolean
+  /** E-mails of the app users this Chamada is assigned to. */
+  users:      string[]
+  file_name:  string
+  file_size:  number
+  created_at: string
+  updated_at: string
+}
+
+export type ChamadaFormBody = {
+  name:    string
+  enabled: boolean
+  users:   string[]
+  file?:   File | null
+}
+
+/** Sends a Chamada as multipart form data via XHR, so upload progress can be shown. */
+function sendChamadaForm(method: "POST" | "PUT", url: string, body: ChamadaFormBody, onProgress?: (pct: number) => void): Promise<APIChamada> {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData()
+    fd.append("name", body.name)
+    fd.append("enabled", String(body.enabled))
+    body.users.forEach(u => fd.append("users", u))
+    if (body.file) fd.append("file", body.file)
+
+    const xhr = new XMLHttpRequest()
+    xhr.open(method, url)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
+    }
+    xhr.onload = () => {
+      if (xhr.status === 401 && typeof window !== "undefined") {
+        window.location.href = "/login"
+        return
+      }
+      let json: unknown = null
+      try { json = JSON.parse(xhr.responseText) } catch { /* not JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300 && json) resolve(json as APIChamada)
+      else reject(new APIError(xhr.status, (json as { error?: string } | null)?.error ?? xhr.statusText))
+    }
+    xhr.onerror = () => reject(new Error("Network error during upload"))
+    xhr.send(fd)
+  })
 }
 
 export type AppUser = {

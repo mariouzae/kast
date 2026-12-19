@@ -75,6 +75,12 @@ nat_ips = []
 udp_port_min = 0
 udp_port_max = 0
 
+[firebase]
+# Firebase project ID of the mobile app. Kast verifies the app's Firebase login
+# token against it on /app/* (Chamadas). Empty disables those endpoints.
+# The KAST_FIREBASE_PROJECT_ID environment variable overrides this.
+project_id = ""
+
 [log]
 # debug | info | warn | error
 level  = "info"

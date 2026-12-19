@@ -28,6 +28,7 @@ import {
 const BITRATE_OPTIONS = ["64k", "96k", "128k", "192k", "256k", "320k"] as const
 import { type Mount, adaptApiMount, PulseDot, KBtn } from "../page"
 import { MountAppUsersTab } from "./app-users-tab"
+import { MountChamadasTab } from "./chamadas-tab"
 import { SettingsContext } from "@/app/(dashboard)/layout"
 import { useI18n, type TFunc } from "@/lib/i18n"
 
@@ -1156,6 +1157,7 @@ export default function MountDetailPage() {
                 )}
               </TabsTrigger>
               <TabsTrigger value="app-users">{t("App Users")}</TabsTrigger>
+              <TabsTrigger value="chamadas">{t("Chamadas")}</TabsTrigger>
               <TabsTrigger value="danger" className="text-red-400/70 data-[state=active]:text-red-400">{t("Danger")}</TabsTrigger>
             </TabsList>
 
@@ -1182,6 +1184,9 @@ export default function MountDetailPage() {
             </TabsContent>
             <TabsContent value="app-users">
               <MountAppUsersTab mount={mount} />
+            </TabsContent>
+            <TabsContent value="chamadas">
+              <MountChamadasTab mount={mount} />
             </TabsContent>
             <TabsContent value="danger">
               <MountDangerTab mount={mount} onDeleted={() => router.push("/mounts")} />
