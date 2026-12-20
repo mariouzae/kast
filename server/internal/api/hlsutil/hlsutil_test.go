@@ -36,11 +36,26 @@ func TestInjectNowPlayingIdle(t *testing.T) {
 	}
 }
 
-func TestInjectNowPlayingEscapesQuotes(t *testing.T) {
-	body := "#EXTM3U\n"
-	out := InjectNowPlaying(body, `Weird "Title"`, "Artist", "trk-1", time.Now(), 0)
-	if strings.Count(out, `X-TITLE="Weird \"Title\""`) != 1 {
-		t.Errorf("expected escaped quotes in title attribute, got: %s", out)
+// Apple's player rejects a playlist with a double quote or line break inside
+// an attribute (there is no escaping in HLS).
+func TestInjectNowPlayingQuotesAndLineBreaks(t *testing.T) {
+	out := InjectNowPlaying("#EXTM3U\n", "Weird \"Title\"\r\nTwo", "Ação\n", "trk-1", time.Now(), 0)
+	tag := strings.SplitN(out, "\n", 3)[1]
+	if !strings.Contains(tag, `X-TITLE="Weird 'Title' Two",X-ARTIST="Ação"`) {
+		t.Errorf("expected cleaned attributes, got: %q", out)
+	}
+	if strings.Count(tag, `"`)%2 != 0 || strings.Contains(tag, `\`) {
+		t.Errorf("expected only balanced, unescaped quotes, got: %s", tag)
+	}
+}
+
+// An empty attribute also makes Apple's player reject the playlist.
+func TestInjectNowPlayingWithoutArtist(t *testing.T) {
+	for _, artist := range []string{"", "  ", "\n"} {
+		out := InjectNowPlaying("#EXTM3U\n", "Song", artist, "trk-1", time.Now(), 0)
+		if strings.Contains(out, "X-ARTIST") || !strings.Contains(out, `X-TITLE="Song"`) {
+			t.Errorf("artist %q: expected no X-ARTIST attribute, got: %s", artist, out)
+		}
 	}
 }
 

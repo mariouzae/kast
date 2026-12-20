@@ -29,15 +29,26 @@ func InjectNowPlaying(body string, title, artist, trackID string, since time.Tim
 		return body
 	}
 	id := fmt.Sprintf("np-%s-%d", trackID, since.Unix())
-	tag := fmt.Sprintf(
-		"#EXT-X-DATERANGE:ID=%q,CLASS=\"com.kast.nowplaying\",START-DATE=%q,X-TITLE=%q,X-ARTIST=%q",
-		id, since.UTC().Format(time.RFC3339), title, artist,
-	)
+	tag := "#EXT-X-DATERANGE:ID=" + quoted(id) + `,CLASS="com.kast.nowplaying",START-DATE=` +
+		quoted(since.UTC().Format(time.RFC3339)) + ",X-TITLE=" + quoted(title)
+	// Apple's player (every browser on iPhone, Safari) rejects the whole
+	// playlist when an attribute is empty, so an unknown artist is left out.
+	if a := quoted(artist); a != `""` {
+		tag += ",X-ARTIST=" + a
+	}
 	if durationMs > 0 {
 		tag += fmt.Sprintf(",DURATION=%.3f", float64(durationMs)/1000)
 	}
 	tag += "\n"
 	return strings.Replace(body, "#EXTM3U\n", "#EXTM3U\n"+tag, 1)
+}
+
+// quoted makes an HLS quoted-string. HLS has no escaping: a double quote,
+// CR or LF inside the value makes Apple's player reject the playlist, so
+// double quotes become single quotes and line breaks become spaces.
+func quoted(s string) string {
+	s = strings.NewReplacer(`"`, "'", "\r\n", " ", "\r", " ", "\n", " ").Replace(s)
+	return `"` + strings.TrimSpace(s) + `"`
 }
 
 // ParseInt parses a non-negative decimal integer from s without strconv to
