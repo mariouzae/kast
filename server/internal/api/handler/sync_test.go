@@ -222,3 +222,20 @@ func TestPlan_JingleRuleChangesAtMidnight(t *testing.T) {
 	// The other day keeps only the vinheta, at its own frequency.
 	assertStrings(t, run(both, autodj.JingleConfig{Tracks: pool[:1], EveryTracks: 3}), "b", "v", "c", "d", "spot", "e", "f", "g", "v")
 }
+
+// With an alternate pool, announcements and jingles take turns, as in the player.
+func TestPlan_JingleAlternate(t *testing.T) {
+	songs := tr("a", "b", "c", "d", "e", "f", "g", "h")
+	spot, jingles := tr("spot"), tr("j1", "j2", "j3")
+	cfg := autodj.JingleConfig{Tracks: spot, Alternate: jingles, EveryTracks: 2}
+	run := func(history, last []*library.Track) []string {
+		cad := newJingleCadence(cfg, history, history[0], time.Now())
+		cad.resume(last)
+		return ids(trackList(plan(songs, nil, history, history[0].ID, oneCycle, cad, time.Now(), func(n int, _ int64) bool { return n >= 9 })))
+	}
+	assertStrings(t, run(songs[:1], nil), "b", "spot", "c", "d", "j1", "e", "f", "spot", "g")
+	// The jingle before the spot is too old for the history, but the player knows it.
+	afterSpot := []*library.Track{songs[0], spot[0]}
+	assertStrings(t, run(afterSpot, []*library.Track{spot[0], jingles[1]}), "b", "j3", "c", "d", "spot", "e", "f", "j1", "g")
+	assertStrings(t, run([]*library.Track{songs[0], jingles[0]}, []*library.Track{jingles[0], spot[0]}), "b", "spot", "c", "d", "j2", "e", "f", "spot", "g")
+}

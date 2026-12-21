@@ -269,7 +269,7 @@ Configure jingle/ad insertion for a mount. See [Jingle Insertion](jingle-inserti
 }
 ```
 
-Set both counts to `0` or clear `jingle_playlist_id` to disable.
+Set both counts to `0` or clear `jingle_playlist_id` to disable. Weekdays, a period and a second playlist that takes turns with this one (`jingle_alternate_playlist_id`) are optional; see the link above.
 
 **Response** `200` — `{"status": "ok"}`
 
@@ -482,7 +482,8 @@ download URL (see [`GET /api/library/:id/download`](#get-apilibraryiddownload)).
 - `jingles` is the mount's jingle/ad rule, or `null` when none is set
   (`every_tracks`/`every_minutes` of `0` are off). `pool` lists every jingle
   the AutoDJ picks from, in rotation order, so a client can keep all of them
-  offline. Jingle positions are worked out from the play history, which the
+  offline. With an alternate playlist, its jingles come after those of the main
+  one, and `upcoming` has the two taking turns. Jingle positions are worked out from the play history, which the
   server keeps in memory: right after a Kast restart, or when no jingle is
   among the last ten tracks, the first predicted jingle may be off by a track
   or by which jingle of the pool it is. It is exact from the first jingle

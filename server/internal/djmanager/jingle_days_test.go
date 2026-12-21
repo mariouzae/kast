@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/riza/kast/internal/autodj"
 	"github.com/riza/kast/internal/db"
 	"github.com/riza/kast/internal/library"
 	"github.com/riza/kast/internal/mount"
@@ -62,4 +63,28 @@ func TestJingleSchedule_Days(t *testing.T) {
 	s = m.JingleSchedule("/radio", byPath)
 	assert.Len(t, s.At(sunday.Add(-time.Second)).Tracks, 2)
 	assert.Len(t, s.At(sunday).Tracks, 1)
+
+	// An alternate playlist takes turns with the main one; the off rule has none.
+	spot, err := m.playlists.Create(playlist.CreateRequest{Name: "spot", TrackPaths: []string{"spot.mp3"}})
+	require.NoError(t, err)
+	rule.PlaylistID, rule.AlternatePlaylistID = spot.ID, vinhetas.ID
+	require.NoError(t, m.mounts.UpdateJingleConfig("/radio", rule))
+	s = m.JingleSchedule("/radio", byPath)
+	on = s.At(sunday.Add(-time.Second))
+	assert.Equal(t, []*library.Track{byPath["spot.mp3"]}, on.Tracks)
+	assert.Equal(t, []*library.Track{byPath["v.mp3"]}, on.Alternate)
+	assert.Empty(t, s.At(sunday).Alternate)
+}
+
+func TestAlternating(t *testing.T) {
+	v, spot := &library.Track{ID: "v", Path: "v.mp3"}, &library.Track{ID: "spot", Path: "spot.mp3"}
+	rule := autodj.JingleConfig{Tracks: []*library.Track{spot}, EveryTracks: 4}
+	jingles := autodj.JingleConfig{Tracks: []*library.Track{v, spot}, EveryTracks: 4}
+
+	got := alternating(rule, jingles)
+	assert.Equal(t, []*library.Track{spot}, got.Tracks)
+	assert.Equal(t, []*library.Track{v}, got.Alternate, "no track in both pools")
+
+	assert.Equal(t, jingles, alternating(autodj.JingleConfig{}, jingles), "no announcement: only jingles")
+	assert.Equal(t, rule, alternating(rule, autodj.JingleConfig{}), "no jingles: only the announcement")
 }

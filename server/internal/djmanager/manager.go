@@ -273,6 +273,18 @@ func (m *Manager) NowPlayingSince(mountName string) time.Time {
 	return sess.player.NowPlayingSince()
 }
 
+// LastJingles returns the last two jingles played in mountName's session,
+// newest first.
+func (m *Manager) LastJingles(mountName string) []*library.Track {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sess, ok := m.sessions[mountName]
+	if !ok {
+		return nil
+	}
+	return sess.player.LastJingles()
+}
+
 // Skip advances the current track immediately on mountName.
 func (m *Manager) Skip(mountName string) error {
 	m.mu.Lock()
@@ -419,11 +431,33 @@ func (m *Manager) JingleSchedule(mountName string, byPath map[string]*library.Tr
 	s := JingleSchedule{
 		On: m.resolveJingleRule(mountName, mt.JinglePlaylistID, mt.JingleEveryTracks, mt.JingleEveryMinutes, byPath),
 	}
+	if mt.JingleAlternatePlaylistID != "" {
+		alternate := m.resolveJingleRule(mountName, mt.JingleAlternatePlaylistID, mt.JingleEveryTracks, mt.JingleEveryMinutes, byPath)
+		s.On = alternating(s.On, alternate)
+	}
 	if mt.JingleLimited() {
 		s.Off = m.resolveJingleRule(mountName, mt.JingleOffPlaylistID, mt.JingleOffEveryTracks, mt.JingleOffEveryMinutes, byPath)
 		s.isOn = mt.JingleOn
 	}
 	return s
+}
+
+// alternating makes rule take turns with the pool of alternate, which has the
+// same intervals. When only one of them has tracks, that one plays alone.
+func alternating(rule, alternate autodj.JingleConfig) autodj.JingleConfig {
+	if !rule.Enabled() {
+		return alternate
+	}
+	inRule := make(map[string]bool, len(rule.Tracks))
+	for _, t := range rule.Tracks {
+		inRule[t.Path] = true
+	}
+	for _, t := range alternate.Tracks {
+		if !inRule[t.Path] {
+			rule.Alternate = append(rule.Alternate, t)
+		}
+	}
+	return rule
 }
 
 func (m *Manager) resolveJingleRule(mountName, playlistID string, everyTracks, everyMinutes int, byPath map[string]*library.Track) autodj.JingleConfig {

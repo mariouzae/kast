@@ -44,7 +44,17 @@ To disable insertion set both counts to 0 or clear `jingle_playlist_id`.
 | `jingle_from`, `jingle_until` | Start and end of the period, in Unix seconds (end not included). 0 = no limit on that side |
 | `jingle_off_playlist_id`, `jingle_off_every_tracks`, `jingle_off_every_minutes` | The rule outside of those days or that period. No playlist = no jingles |
 
-Leaving out `jingle_days` keeps the stored days and period while the playlist stays the same, and clears them when it changes. The rule switches at the first track picked after the change, and `/sync` predicts it.
+Leaving out `jingle_days` keeps the stored days, period and alternate playlist (below) while the playlist stays the same, and clears them when it changes. The rule switches at the first track picked after the change, and `/sync` predicts it.
+
+## Announcements and Jingles Taking Turns
+
+`jingle_alternate_playlist_id` (same endpoint, sent together with `jingle_days`; use `0` for every day) adds a second pool. Each insertion then comes from the other pool, starting with `jingle_playlist_id`. The WorkPlay portal uses it for announcements: the announcement is in the main playlist and the radio's jingles are the alternate one. With `jingle_every_tracks: 5`:
+
+```
+announcement → 5 songs → jingle 1 → 5 songs → announcement → 5 songs → jingle 2 → …
+```
+
+Both pools use the interval of the main rule. A track in both counts only as part of the main one, and when one pool has no tracks the other plays alone. The "off" rule has no alternate.
 
 ## Jingle Playlist
 

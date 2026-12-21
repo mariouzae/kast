@@ -97,9 +97,6 @@ services:
     environment:
       - KAST_API_DOMAIN=${KAST_API_DOMAIN:-}
       - KAST_DASHBOARD_DOMAIN=${KAST_DASHBOARD_DOMAIN:-}
-      # WorkPlay portal site (see Caddyfile), only when PORTAL_DOMAIN is set.
-      - PORTAL_DOMAIN=${PORTAL_DOMAIN:-}
-      - PORTAL_SITE=${PORTAL_DOMAIN:+-site}
       - ACME_EMAIL=${ACME_EMAIL:-}
     restart: unless-stopped
     depends_on:

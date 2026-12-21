@@ -518,3 +518,33 @@ func TestJinglePeriod(t *testing.T) {
 	assert.False(t, get().JingleLimited())
 	assert.Empty(t, get().JingleOffPlaylistID)
 }
+
+func TestJingleAlternate_SavedAndCleared(t *testing.T) {
+	d := testDB(t)
+	m, err := mount.NewManager(d)
+	require.NoError(t, err)
+	_, err = m.Create(baseReq)
+	require.NoError(t, err)
+	saved := func() string {
+		again, err := mount.NewManager(d)
+		require.NoError(t, err)
+		mt, err := again.Get("/mystream")
+		require.NoError(t, err)
+		return mt.JingleAlternatePlaylistID
+	}
+	every := 0
+	rule := mount.JingleConfigUpdate{PlaylistID: "spots", EveryTracks: 4, Days: &every, AlternatePlaylistID: "vinhetas"}
+	require.NoError(t, m.UpdateJingleConfig("/mystream", rule))
+	assert.Equal(t, "vinhetas", saved())
+
+	// A client that doesn't know about it keeps it, unless it changes the playlist.
+	require.NoError(t, m.UpdateJingleConfig("/mystream", mount.JingleConfigUpdate{PlaylistID: "spots", EveryTracks: 8}))
+	assert.Equal(t, "vinhetas", saved())
+	require.NoError(t, m.UpdateJingleConfig("/mystream", mount.JingleConfigUpdate{PlaylistID: "other", EveryTracks: 8}))
+	assert.Empty(t, saved())
+
+	require.NoError(t, m.UpdateJingleConfig("/mystream", rule))
+	rule.AlternatePlaylistID = ""
+	require.NoError(t, m.UpdateJingleConfig("/mystream", rule))
+	assert.Empty(t, saved())
+}

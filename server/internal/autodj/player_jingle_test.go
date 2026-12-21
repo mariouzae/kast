@@ -238,3 +238,35 @@ func TestJingleSource_PoolChangeKeepsRotation(t *testing.T) {
 	cfg.Tracks = pool[2:]
 	assert.Equal(t, []string{"m-1", "J:j-3"}, []string{step(p), step(p)})
 }
+
+func TestJingleAlternate_TakesTurns(t *testing.T) {
+	jingles := mkTracks("j", 2)
+	off := JingleConfig{Tracks: jingles, EveryTracks: 1}
+	cfg := off
+	p := NewPlayer(mkTracks("m", 1), ModeSequential, 0, "", nil)
+	p.SetJingleSource(func() JingleConfig { return cfg })
+	steps := func(n int) (got []string) {
+		for range n {
+			got = append(got, step(p))
+		}
+		return got
+	}
+	assert.Equal(t, []string{"m-1", "J:j-1"}, steps(2))
+
+	// The announcement goes first, then one jingle per turn, continuing the rotation.
+	on := JingleConfig{Tracks: mkTracks("spot", 1), Alternate: jingles, EveryTracks: 2}
+	cfg = on
+	assert.Equal(t, []string{
+		"m-1", "m-1", "J:spot-1",
+		"m-1", "m-1", "J:j-2",
+		"m-1", "m-1", "J:spot-1",
+		"m-1", "m-1", "J:j-1",
+		"m-1", "m-1", "J:spot-1",
+	}, steps(15))
+	assert.Equal(t, "spot-1", p.LastJingles()[0].ID)
+	assert.Equal(t, "j-1", p.LastJingles()[1].ID)
+
+	// Back to jingles only: j-1 was the last one, so j-2 is next.
+	cfg = off
+	assert.Equal(t, []string{"m-1", "J:j-2", "m-1", "J:j-1"}, steps(4))
+}

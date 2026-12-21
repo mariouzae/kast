@@ -177,6 +177,7 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE mounts ADD COLUMN jingle_off_every_minutes INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE mounts ADD COLUMN jingle_from              INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE mounts ADD COLUMN jingle_until             INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE mounts ADD COLUMN jingle_alternate_playlist_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE mounts ADD COLUMN radio_name TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(alter); err != nil && !strings.Contains(err.Error(), "duplicate column name") {

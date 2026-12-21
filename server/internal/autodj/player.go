@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,8 +31,13 @@ const (
 // Both intervals are independent: either, both, or neither may be set.
 // When both are set, whichever predicate fires first inserts a jingle and
 // resets both counters.
+//
+// With Alternate set, insertions take turns between the two pools, starting
+// with Tracks: an announcement, then (one interval later) a jingle, and so on.
+// The pools must not share tracks.
 type JingleConfig struct {
 	Tracks       []*library.Track // pool to pick from; empty disables insertion
+	Alternate    []*library.Track // second pool, taking turns with Tracks; optional
 	EveryTracks  int              // 0 = disabled
 	EveryMinutes int              // 0 = disabled
 }
@@ -39,6 +45,12 @@ type JingleConfig struct {
 // Enabled reports whether any jingle insertion is configured.
 func (j JingleConfig) Enabled() bool {
 	return len(j.Tracks) > 0 && (j.EveryTracks > 0 || j.EveryMinutes > 0)
+}
+
+// AlternateIsNext reports whether the next insertion comes from Alternate,
+// given whether the last jingle played is in Tracks.
+func (j JingleConfig) AlternateIsNext(lastInTracks bool) bool {
+	return len(j.Alternate) > 0 && lastInTracks
 }
 
 // Player manages AutoDJ playback for one mount.
@@ -64,7 +76,9 @@ type Player struct {
 	tracksSinceJingle int
 	lastJingleAt      time.Time
 	jingleNext        int // sequential cursor into jingle.Tracks for variety
-	lastJinglePath    string
+	alternateNext     int // same, into jingle.Alternate
+	lastJingle        *library.Track
+	prevJingle        *library.Track      // the one before lastJingle
 	jingleSource      func() JingleConfig // re-read before every pick; nil = fixed config
 }
 
@@ -105,10 +119,26 @@ func (p *Player) SetJingles(cfg JingleConfig, onJingleStart func(*library.Track)
 	p.onJingleStart = onJingleStart
 	p.tracksSinceJingle = 0
 	p.lastJingleAt = time.Now()
-	p.jingleNext = 0
+	p.jingleNext, p.alternateNext = 0, 0
 	if cfg.Enabled() && len(cfg.Tracks) > 1 {
 		p.jingleNext = rand.IntN(len(cfg.Tracks))
 	}
+	if len(cfg.Alternate) > 1 {
+		p.alternateNext = rand.IntN(len(cfg.Alternate))
+	}
+}
+
+// LastJingles returns the last two jingles played, newest first.
+func (p *Player) LastJingles() []*library.Track {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []*library.Track
+	for _, t := range []*library.Track{p.lastJingle, p.prevJingle} {
+		if t != nil {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // SetJingleSource makes the player re-read its jingle config from src before
@@ -123,7 +153,8 @@ func (p *Player) SetJingleSource(src func() JingleConfig) {
 // refreshJingles applies the current config from the jingle source, if any.
 // The cadence counters are kept: they count what has actually played, which is
 // also how /sync rebuilds them, so its predictions stay right. The cursor
-// continues after the last jingle played when that one is still in the pool.
+// continues after the last jingle played when that one is still in the pool;
+// failing that, after the one before it (the last may be from the other pool).
 func (p *Player) refreshJingles() {
 	p.mu.Lock()
 	src := p.jingleSource
@@ -135,20 +166,34 @@ func (p *Player) refreshJingles() {
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !samePaths(p.jingle.Tracks, cfg.Tracks) {
-		next := 0
-		if n := len(cfg.Tracks); n > 0 && len(p.jingle.Tracks) > 0 {
-			next = p.jingleNext % n
-		}
-		for i, t := range cfg.Tracks {
-			if t.Path == p.lastJinglePath {
-				next = (i + 1) % len(cfg.Tracks)
-				break
-			}
-		}
-		p.jingleNext = next
-	}
+	p.jingleNext = p.moveCursorLocked(p.jingle.Tracks, cfg.Tracks, p.jingleNext)
+	p.alternateNext = p.moveCursorLocked(p.jingle.Alternate, cfg.Alternate, p.alternateNext)
 	p.jingle = cfg
+}
+
+// moveCursorLocked returns where the rotation goes on when a pool changes from
+// old to pool. Caller must hold p.mu.
+func (p *Player) moveCursorLocked(old, pool []*library.Track, next int) int {
+	if samePaths(old, pool) {
+		return next
+	}
+	for _, last := range []*library.Track{p.lastJingle, p.prevJingle} {
+		if i := indexOfPath(pool, last); i >= 0 {
+			return (i + 1) % len(pool)
+		}
+	}
+	if len(old) == 0 || len(pool) == 0 {
+		return 0
+	}
+	return next % len(pool)
+}
+
+// indexOfPath is the position of t in pool, or -1. t may be nil.
+func indexOfPath(pool []*library.Track, t *library.Track) int {
+	if t == nil {
+		return -1
+	}
+	return slices.IndexFunc(pool, func(x *library.Track) bool { return x.Path == t.Path })
 }
 
 func samePaths(a, b []*library.Track) bool {
@@ -398,13 +443,18 @@ func (p *Player) shouldInsertJingleLocked() bool {
 // pickJingleLocked selects the next jingle from the pool and resets counters.
 // For a pool of size > 1 it rotates through with a random starting offset
 // (set in NewPlayer) to avoid back-to-back repeats across restarts.
+// With an alternate pool, the two take turns.
 // Caller must hold p.mu.
 func (p *Player) pickJingleLocked() *library.Track {
-	t := p.jingle.Tracks[p.jingleNext%len(p.jingle.Tracks)]
-	p.jingleNext = (p.jingleNext + 1) % len(p.jingle.Tracks)
+	pool, next := p.jingle.Tracks, &p.jingleNext
+	if p.jingle.AlternateIsNext(indexOfPath(p.jingle.Tracks, p.lastJingle) >= 0) {
+		pool, next = p.jingle.Alternate, &p.alternateNext
+	}
+	t := pool[*next%len(pool)]
+	*next = (*next + 1) % len(pool)
 	p.tracksSinceJingle = 0
 	p.lastJingleAt = time.Now()
-	p.lastJinglePath = t.Path
+	p.prevJingle, p.lastJingle = p.lastJingle, t
 	return t
 }
 
